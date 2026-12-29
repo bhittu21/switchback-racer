@@ -1,0 +1,29 @@
+# Hostinger / Apache settings for the game
+DirectoryIndex index.html
+Options -Indexes
+AddType model/gltf-binary .glb
+AddType image/webp .webp
+AddType font/woff2 .woff2
+AddType text/javascript .js
+AddType audio/mpeg .mp3
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+# keep repository files private
+RewriteRule (^|/)\.git(/|$) - [F,L]
+RewriteRule ^(api/|README\.md|package\.json|vercel\.json) - [F,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+# pictures, sounds and models are kept for a week; code is always checked for updates
+<FilesMatch "\.(glb|webp|jpe?g|png|mp3|woff2)$">
+Header set Cache-Control "public, max-age=604800"
+</FilesMatch>
+<FilesMatch "\.(html|js|css|json)$">
+Header set Cache-Control "no-cache"
+</FilesMatch>
+</IfModule>
+
+<IfModule mod_deflate.c>
+AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json
+</IfModule>

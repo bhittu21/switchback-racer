@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Switchback</title>
+<meta name="claude:search" content="Switchback is a 3D mountain racing game that runs in the browser. Players pick one of six supercars, race through tunnels, bridges and canyon roads with drifting, nitro, traffic and changing weather, and can open a room with a six-character code for friends. An arcade racer in the spirit of classic nitro street-racing games.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="description" content="Race supercars through mountain tunnels, bridges and canyons. Free in your browser, up to 8 players, no login.">
+<meta name="theme-color" content="#101214">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff4a1c'/%3E%3Cpath d='M7 6h8l10 10-10 10H7l10-10z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="app">
+  <canvas id="gl" aria-label="Race view"></canvas>
+
+  <div id="hud" hidden>
+    <div id="posbox"><b id="pos">1</b><span id="posof">/8</span><small id="lap">Lap 1/2</small></div>
+    <div id="clock">0:00.0</div>
+    <ol id="board"></ol>
+    <canvas id="map" width="300" height="300"></canvas>
+    <div id="pops" aria-live="polite"></div>
+    <div id="banner"><b></b><span></span></div>
+    <div id="count"></div>
+    <div id="wrong" hidden>Wrong way. Press <kbd>R</kbd> to reset</div>
+    <div id="gauge"><svg id="gsvg" viewBox="0 0 260 260"></svg><div id="spd"><b id="kmh">0</b><small id="unit">km/h</small></div><i id="gear">N</i></div>
+    <div id="lesson" hidden><h3></h3><p></p><div class="bar"><i></i></div><button id="skipLesson">Skip lesson</button></div>
+    <button id="pauseBtn" aria-label="Pause"><i></i><i></i></button>
+    <button id="camBtn" aria-label="Change camera">Cam</button>
+    <div id="nethint" hidden></div>
+  </div>
+
+  <div id="touch" hidden>
+    <div id="steer"><i data-k="left">‹</i><i data-k="right">›</i></div>
+    <div id="pads"><button data-k="brake">Brake</button><button data-k="nitro">Nitro</button><button data-k="gas">Gas</button></div>
+  </div>
+
+  <main id="menu" class="scr" hidden>
+    <header><h1>Switchback</h1><div class="me"><label for="name">Driver</label><input id="name" maxlength="14" autocomplete="off" spellcheck="false"><button id="openSet" class="ghost">Settings</button></div></header>
+    <nav><button id="play" class="big hot"><b>Play online</b><span>Race other people now, up to 8 cars</span></button><button id="custom" class="big"><b>Custom room</b><span>Private race with a 6-character code</span></button><button id="how" class="link">Driving lesson</button><a id="cred" href="credits.html" target="_blank" rel="noopener">Credits</a></nav>
+    <section id="garage" aria-label="Garage"><div class="pick"><button id="prev" aria-label="Previous car">‹</button><div><h2 id="cname"></h2><p id="ctag"></p></div><button id="next" aria-label="Next car">›</button></div><div id="stats"></div><div id="paints" role="group" aria-label="Paint"></div></section>
+  </main>
+
+  <main id="room" class="scr pane" hidden>
+    <header><button class="back ghost">‹ Back</button><h1>Custom room</h1></header>
+    <div class="cols"><section><h2>Join friends</h2><label for="code">Room code</label><input id="code" maxlength="7" placeholder="K7M2QX" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="join" class="hot">Join room</button><p id="joinMsg" class="msg" role="status"></p></section>
+      <section class="wide"><h2>Create a room</h2><div id="maps" class="opts" role="radiogroup" aria-label="Map"></div><h3>Weather</h3><div id="wx" class="opts chips" role="radiogroup" aria-label="Weather"></div><div class="trio"><div><h3>Laps</h3><div id="laps" class="opts chips"></div></div><div><h3>Traffic</h3><div id="traf" class="opts chips"></div></div><div><h3>AI rivals</h3><div id="bots" class="opts chips"></div></div></div><div class="last"><div><label for="vip">Special code (optional)</label><input id="vip" maxlength="24" placeholder="Removes the 8-player limit" autocomplete="off" spellcheck="false"></div><button id="create" class="hot">Create room</button></div><p id="createMsg" class="msg" role="status"></p></section></div>
+  </main>
+
+  <main id="lobby" class="scr" hidden>
+    <header><button class="back ghost">‹ Leave</button><h1 id="lobT">Room</h1></header>
+    <div class="lob"><section id="codebox"><label>Room code</label><output id="lcode"></output><div class="row"><button id="copy">Copy code</button><button id="copyL">Copy invite link</button></div><p id="lset"></p></section><section><h2 id="lcount"></h2><ul id="lplayers"></ul></section></div>
+    <footer><p id="lmsg" role="status"></p><button id="start" class="hot">Start race</button></footer>
+  </main>
+
+  <main id="res" class="scr pane" hidden><header><h1 id="resT">Results</h1><button id="again" class="hot">Race again</button><button id="quit">Main menu</button></header><div class="cols"><section class="wide"><ol id="table"></ol></section><section><h2>Your drive</h2><dl id="mystats"></dl></section></div></main>
+
+  <div id="pause" class="modal" hidden><div><h2>Paused</h2><button id="resume" class="hot">Resume</button><button id="reset">Reset car</button><button id="pset">Settings</button><button id="leave">Leave race</button></div></div>
+  <div id="settings" class="modal" hidden><div class="set"><h2>Settings</h2><div id="setrows"></div><button id="closeSet" class="hot">Done</button></div></div>
+  <div id="ask" class="modal" hidden><div><h2>First drive?</h2><p>A 40-second lesson covers steering, drifting and nitro.</p><button id="askYes" class="hot">Take the lesson</button><button id="askNo">Skip, I can drive</button></div></div>
+  <div id="load"><div><h1>Switchback</h1><p id="tip">Clearing the road…</p><div class="bar"><i id="lbar"></i></div></div></div>
+</div>
+<noscript>Switchback needs JavaScript and WebGL to run.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

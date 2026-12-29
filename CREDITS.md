@@ -43,4 +43,4 @@ From FSD50K (Freesound clips, CC BY 4.0 as a collection). Trimmed, looped and mi
 Poly Haven (CC0), https://polyhaven.com: marble_cliff_05, cliff_side, asphalt_pit_lane, leafy_grass, aerial_grass_rock, gray_rocks, red_laterite_soil_stones, aerial_sand, snow_02, concrete_layers_02, fabric_leather_02, fir_tree_01, fir_sapling_medium, searsia_lucida, wild_rooibos_bush, grass_medium_01, grass_medium_02, rock_moss_set_02, namaqualand_boulder_02
 
 ## Code
-three.js (MIT), meshoptimizer decoder (MIT), Barlow Condensed font (OFL).
+three.js (MIT), meshoptimizer decoder (MIT), fflate (MIT), Barlow Condensed font (OFL).

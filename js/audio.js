@@ -1,5 +1,6 @@
 // Real recordings (engines, tyres, crashes, wind, rain: see CREDITS.md) mixed live from what the car is doing.
 import { clamp, lerp } from './core.js';
+import { load } from './models.js';
 const LOOPS = {"f1_11000":2.94422,"f1_14000":2.1346,"f1_4760":2.5012,"f1_8550":2.26145,"flat6_1200":2.21694,"flat6_2300":2.43483,"flat6_3200":2.47601,"flat6_4100":2.22569,"flat6_4900":2.90249,"flat6_5500":2.10683,"gravel_slide_loop":1.8,"metal_scrape_loop":1.4,"rain_car_interior_loop":7.1,"road_cabin_loop":6.1,"tyre_burnout_loop":1.8,"tyre_squeal_loop":4.6,"v8_3500":2.03234,"v8_4700":2.22075,"v8_6050":2.38696,"v8_6600":2.89902,"v8_980":1.55249,"wind_loop":3.3}, ONE = ["crash_heavy_ext", "crash_heavy_int", "crash_metal_boom", "exhaust_backfire", "gear_clunk_1", "gear_clunk_2", "glass_debris", "hit_light_metal", "hit_panel", "metal_rattle_debris", "thunder_close", "thunder_crack_roll", "tyre_chirp"];
 // Each engine is a ladder of recordings [file, rpm it stands for in this car]. Cylinder counts are matched by firing rate.
 const ENG = {
@@ -21,7 +22,7 @@ export class Sound {
     this.b = {}; this.ready = this.load();
   }
   async load() {
-    const c = this.c; await Promise.all([...Object.keys(LOOPS), ...ONE].map(async n => { try { const a = await (await fetch(`assets/a/${n}.mp3`)).arrayBuffer(), b = await new Promise((f, r) => c.decodeAudioData(a, f, r)); let s = 0, k = 0; for (let h = 0; h < b.numberOfChannels; h++) { const d = b.getChannelData(h); for (let i = Math.floor(.12 * b.sampleRate); i < d.length; i += 3) { s += d[i] * d[i]; k++; } } b.lv = .12 / Math.max(Math.sqrt(s / Math.max(k, 1)), .01); this.b[n] = b; } catch (e) { console.warn('sound', n, e); } }));
+    const c = this.c; await Promise.all([...Object.keys(LOOPS), ...ONE].map(async n => { try { const a = (await load(`assets/a/${n}.mp3`)).buffer, b = await new Promise((f, r) => c.decodeAudioData(a, f, r)); let s = 0, k = 0; for (let h = 0; h < b.numberOfChannels; h++) { const d = b.getChannelData(h); for (let i = Math.floor(.12 * b.sampleRate); i < d.length; i += 3) { s += d[i] * d[i]; k++; } } b.lv = .12 / Math.max(Math.sqrt(s / Math.max(k, 1)), .01); this.b[n] = b; } catch (e) { console.warn('sound', n, e); } }));
     const L = (n, ty, f) => this.loop(n, ty, f); this.wind = L('wind_loop', 'lowpass', 2600); this.road = L('road_cabin_loop', 'lowpass', 1800); this.sq = L('tyre_squeal_loop', 'highshelf', 3000); this.bo = L('tyre_burnout_loop', 'lowpass', 6000); this.grv = L('gravel_slide_loop', 'lowpass', 7000); this.scr = L('metal_scrape_loop', 'lowpass', 7000); this.rin = L('rain_car_interior_loop', 'lowpass', 9000);
     this.nit = this.noise(this.pb, 'bandpass', 900, .8); this.spray = this.noise(this.nb, 'bandpass', 4200, .5); this.air = this.noise(this.pb, 'lowpass', 500, .4); this.ok = true;
   }

@@ -12,6 +12,10 @@ A mountain racing game that runs in the browser. It is a static site (no build s
 Use the plain Git feature, not the "Node.js app" option: there is nothing to build. The site must be on **https**.
 `.htaccess` sets file types and caching, and hides the repository files.
 
+After an update: press **Deploy** in the same Git page (unless automatic deployment is on), then **Performance > CDN > Flush cache** if your site uses the CDN.
+
+Map and texture files end in `.bin` on purpose. The CDN shrinks files it recognises as images, and a shrunk height map breaks the mountains. If you edit anything in `js/`, `lib/`, `css/`, `assets/` or `fonts/`, run `node tools/stamp.mjs` before you commit: it updates the version number that keeps old and new files from mixing.
+
 **Keep the Vercel project online.** Shared hosting cannot run the online-play relay, so the game always uses `https://switchback-racer.vercel.app/api/relay` (see `js/config.js`). Players on your Hostinger site and on the Vercel site can race each other.
 
 ## Host it on Vercel
@@ -66,4 +70,4 @@ Instanced wind-blown grass, anisotropic brushed-metal rims, contact shadows, imp
 ## Credits
 
 Cars, cabins, ground, trees and sounds come from artists who share their work freely; see `CREDITS.md` and the Credits page (`credits.html`). Keep that page online: some licences (CC BY) require it. Music, tracks and code are original. Car names are made up, and no real maker's badges are used.
-three.js (MIT, `lib/THREE-LICENSE.txt`). Barlow Condensed font (SIL Open Font License, `fonts/OFL.txt`).
+three.js (MIT, `lib/THREE-LICENSE.txt`), fflate (MIT). Barlow Condensed font (SIL Open Font License, `fonts/OFL.txt`).

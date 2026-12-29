@@ -11,16 +11,16 @@ AddType audio/mpeg .mp3
 RewriteEngine On
 # keep repository files private
 RewriteRule (^|/)\.git(/|$) - [F,L]
-RewriteRule ^(api/|README\.md|package\.json|vercel\.json) - [F,L]
+RewriteRule ^(api/|tools/|README\.md|package\.json|vercel\.json) - [F,L]
 </IfModule>
 
 <IfModule mod_headers.c>
 # pictures, sounds and models are kept for a week; code is always checked for updates
-<FilesMatch "\.(glb|webp|jpe?g|png|mp3|woff2)$">
-Header set Cache-Control "public, max-age=604800"
+<FilesMatch "\.(glb|bin|webp|jpe?g|png|mp3|woff2)$">
+Header set Cache-Control "public, max-age=604800, no-transform"
 </FilesMatch>
 <FilesMatch "\.(html|js|css|json)$">
-Header set Cache-Control "no-cache"
+Header set Cache-Control "no-cache, no-transform"
 </FilesMatch>
 </IfModule>
 

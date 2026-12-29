@@ -3,7 +3,10 @@ import { THREE } from './core.js';
 import { GLTFLoader } from '../lib/GLTFLoader.js';
 import { MeshoptDecoder } from '../lib/meshopt_decoder.module.js';
 const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder); const cache = new Map();
-export const gltf = url => { if (!cache.has(url)) cache.set(url, L.loadAsync(url).then(g => { g.scene.updateMatrixWorld(true); return g; })); return cache.get(url); };
+// All downloads go through here: version-stamped (so an old cached file never mixes with new code) and retried on weak connections.
+export const stamp = u => u + '?v=' + (globalThis.SB_VERSION || 'dev');
+export async function load(url) { let e; for (let i = 0; i < 4; i++) { try { const q = await fetch(stamp(url)); if (q.ok) return new Uint8Array(await q.arrayBuffer()); e = new Error(url + ' ' + q.status); if (q.status === 404) break; } catch (x) { e = x; } await new Promise(f => setTimeout(f, 500 * 2 ** i)); } throw e; }
+export const gltf = url => { if (!cache.has(url)) { const p = load(url).then(b => L.parseAsync(b.buffer, '')).then(g => { g.scene.updateMatrixWorld(true); return g; }); p.catch(() => cache.delete(url)); cache.set(url, p); } return cache.get(url); };
 // geometry as plain floats, with the node transform applied
 export function flat(mesh, extra) {
   const s = mesh.geometry, g = new THREE.BufferGeometry(), M = extra ? extra.clone().multiply(mesh.matrixWorld) : mesh.matrixWorld;

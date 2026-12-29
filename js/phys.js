@@ -16,7 +16,7 @@ export class Body {
     for (let s = 0; s < N; s++) {
       this.v.y -= this.g * h; this.p.addScaledVector(this.v, h); dq.set(this.w.x * h / 2, this.w.y * h / 2, this.w.z * h / 2, 0).multiply(this.q); this.q.set(this.q.x + dq.x, this.q.y + dq.y, this.q.z + dq.z, this.q.w + dq.w).normalize();
       for (let c = 0; c < 8; c++) { rl.set(c & 1 ? this.h.x : -this.h.x, c & 2 ? this.h.y : -this.h.y, c & 4 ? this.h.z : -this.h.z); r.copy(rl).applyQuaternion(this.q); const x = this.p.x + r.x, z = this.p.z + r.z, pen = plane.y + plane.gx * (x - plane.x) + plane.gz * (z - plane.z) - (this.p.y + r.y); if (pen > 0) this.contact(rl.copy(r), nn, pen, e, mu); }
-      if (walls) for (const q of walls) { const d = q.c - (this.p.x * q.nx + this.p.z * q.nz); if (d > 0 && this.p.y - plane.y < 2.4) { const o = this._o ??= new V3(), wn = this._w ??= new V3(); o.set(-q.nx * this.h.x, -this.h.y * .4, -q.nz * this.h.x); wn.set(q.nx, 0, q.nz); this.contact(o, wn, d, .35, .3); } }
+      if (walls && this.p.y - plane.y < 2.4) for (const q of walls) { const wn = this._w ??= new V3(), o = this._o ??= new V3(); wn.set(q.nx, 0, q.nz); o.copy(wn).applyQuaternion(iq.copy(this.q).invert()); o.set(-Math.sign(o.x) * this.h.x, -Math.sign(o.y) * this.h.y * .4, -Math.sign(o.z) * this.h.z).applyQuaternion(this.q); const d = q.c - ((this.p.x + o.x) * q.nx + (this.p.z + o.z) * q.nz); if (d > 0) this.contact(o, wn, d, .3, .3); }
       const k = Math.exp(-.25 * h); this.v.multiplyScalar(k); this.w.multiplyScalar(Math.exp(-.45 * h)); if (this.w.lengthSq() > 200) this.w.setLength(14.1);
     } return this.hit;
   }

@@ -9,10 +9,10 @@ const CAB = {
   g: { file: 'cock_g', eye: [.384, 1.05, .17], piv: [.384, .757, .731], tilt: .247, off: 0, dash: [.384, .823, .895, .225, .080, -.30], map: [0, .628, .722, .305, .155, -.30], mir: [.03, 1.195, .62, .21, .052], hood: .95, pos: [0, 0, 0], fov: 56, pitch: -.075 }
 };
 // where the cabin sits inside each body
-const FIT = { kestrel: ['k', 0, 0, 0], monsoon: ['g', 0, -.06, .02], aurex: ['g', 0, .06, .02], seraph: ['g', 0, .02, .12, 1], banshee: ['g', 0, -.10, .10], tempest: ['g', 0, .02, .10, 1] };
+const FIT = { kestrel: ['k', 0, 0, 0], monsoon: ['g', 0, -.06, .02, 1], aurex: ['g', 0, .06, .02, 1], seraph: ['g', 0, .02, .12, 1], banshee: ['g', 0, -.10, .10, 1], tempest: ['g', 0, .02, .10, 1] };
 const kinds = new Map();
 export async function loadCockpit(id) {
-  const k = FIT[id][0]; if (kinds.has(k)) return kinds.get(k); const [g, ln] = await Promise.all([gltf(`assets/m/${CAB[k].file}.glb`), tex('leather_n.jpg')]); const o = { ln };
+  const k = FIT[id][0]; if (kinds.has(k)) return kinds.get(k); const [g, ln] = await Promise.all([gltf(`assets/m/${CAB[k].file}.glb`), tex('leather_n.bin')]); const o = { ln };
   g.scene.traverse(m => { if (!m.isMesh) return; const q = flat(m); q.setAttribute('aMR', q.attributes.uv); q.deleteAttribute('uv'); o[m.name] = q; }); kinds.set(k, o); return o;
 }
 export const cabin = id => kinds.get(FIT[id][0]);
@@ -52,6 +52,7 @@ export class Cockpit {
     const lat = clamp((e.ay || 0) * .0022, -.045, .045), fwd = clamp(-(e.acc || 0) * .0021, -.030, .045); const spr = (k, t) => { const a = (t - this.h[k]) * 160 - this.hv[k] * 20; this.hv[k] += a * dt; this.h[k] += this.hv[k] * dt; }; dt = Math.min(dt, .033); spr('x', lat); spr('z', fwd); spr('y', -Math.abs(lat) * .25 + (Math.random() - .5) * .010 * clamp(e.v / 70, 0, 1) + (e.bump || 0));
     const T = this.track, la = clamp(e.v * .55, 10, 42), ap = T.at(e.s + la, this._o ??= {}), want = inp.look ? 0 : clamp(Math.atan2(Math.sin(ap.h - e.yaw), Math.cos(ap.h - e.yaw)) * .42, -.24, .24) * (e.wreck ? 0 : 1); this.look = damp(this.look, want, 4, dt);
     this.off.set(...C.eye).add(this.fit).add(this.h); const back = inp.look ? Math.PI : 0; this.e.set(-C.pitch, Math.PI + this.look + back, clamp(-(e.ay || 0) * .0010, -.022, .022) + race.shake * (Math.random() - .5) * .02); this.sq.setFromEuler(this.e);
+    if (this.mir.visible) { const dz = Math.abs(C.mir[2] - C.eye[2]), dx = C.mir[0] - C.eye[0], m = Math.tan(cam.fov * Math.PI / 360) * cam.aspect * dz * .93 - C.mir[3] * .6; this.mir.position.x = C.eye[0] + Math.sign(dx) * Math.min(Math.abs(dx), Math.max(m, .05)); } // keep the mirror inside narrow screens
     const cc = this.cam; cc.position.copy(this.off); if (back) cc.position.z += 0; cc.quaternion.copy(this.sq); cam.position.copy(this.off).applyMatrix4(M); cam.quaternion.copy(quat).multiply(this.sq);
     // light, turned into the car's frame
     const iq = (this._iq ??= new THREE.Quaternion()).copy(quat).invert(); this.sd.copy(w.sun).applyQuaternion(iq); this.sun.position.copy(this.sd).multiplyScalar(4).add(this.sun.target.position); this.scene.environmentRotation.set(0, -e.yaw, 0); const m = w.mask(e.x, e.z, 2), gal = o.f === '3' ? .3 : 1; this.u.uSun.value = damp(this.u.uSun.value, m * (1 - tun) * gal, 12, dt); this.u.uAmb.value = damp(this.u.uAmb.value, (1 - .9 * tun) * gal, 12, dt);
@@ -64,14 +65,14 @@ export class Cockpit {
     for (let i = 0; i < 12; i++) { const on = x > .70 + i * .026 && (x < .985 || (performance.now() / 60 & 1)); g.fillStyle = on ? (i < 5 ? '#22e36a' : i < 9 ? '#ffc21a' : '#ff2d1a') : '#141a22'; g.fillRect(92 + i * 38.5, 10, 32, 13); }
     // rev bar
     const n = 48; for (let i = 0; i < n; i++) { const f = i / n, on = f < x, a = Math.PI * (1.18 - f * 1.36), cx = 320, cy = 262, r0 = 190, r1 = 224; g.strokeStyle = on ? (f > .86 ? '#ff3a22' : '#e9f2ff') : '#1c2430'; g.lineWidth = 9; g.beginPath(); g.moveTo(cx + Math.cos(a) * r0 * 1.32, cy - Math.sin(a) * r0 * .92); g.lineTo(cx + Math.cos(a) * r1 * 1.30, cy - Math.sin(a) * r1 * .92); g.stroke(); }
-    g.textAlign = 'center'; g.fillStyle = x > .94 ? '#ff4a30' : '#fff'; g.font = 'italic 800 88px "Barlow Condensed",sans-serif'; g.fillText(e.v < .5 && race.t < 0 ? 'N' : ev ? 'D' : e.gear, 320, 182); g.fillStyle = '#e9f2ff'; g.font = '700 64px "Barlow Condensed",sans-serif'; g.fillText(sp, 186, 182); g.font = '600 22px "Barlow Condensed",sans-serif'; g.fillStyle = '#8fa2b8'; g.fillText(race.unit || 'km/h', 186, 206); g.fillText('NITRO', 456, 206); g.fillStyle = '#162231'; g.fillRect(400, 164, 112, 18); g.fillStyle = e.boost > .1 ? '#8fe0ff' : '#1fa2ff'; g.fillRect(400, 164, 112 * clamp(e.nitro, 0, 1), 18); g.fillStyle = '#e9f2ff'; g.font = '700 34px "Barlow Condensed",sans-serif'; g.fillText((e.rpm / 1000).toFixed(1), 440, 152);
-    if (e.brk) { g.fillStyle = '#ff3a22'; g.fillRect(18, 100, 14, 70); } if (Math.abs(e.slip) > .14) { g.fillStyle = '#ffc21a'; g.font = '700 26px "Barlow Condensed",sans-serif'; g.fillText('TC', 612, 140); } t.needsUpdate = true;
+    g.textAlign = 'center'; g.fillStyle = x > .94 ? '#ff4a30' : '#fff'; g.font = 'italic 800 88px BC,sans-serif'; g.fillText(e.v < .5 && race.t < 0 ? 'N' : ev ? 'D' : e.gear, 320, 182); g.fillStyle = '#e9f2ff'; g.font = '700 64px BC,sans-serif'; g.fillText(sp, 186, 182); g.font = '600 22px BC,sans-serif'; g.fillStyle = '#8fa2b8'; g.fillText(race.unit || 'km/h', 186, 206); g.fillText('NITRO', 456, 206); g.fillStyle = '#162231'; g.fillRect(400, 164, 112, 18); g.fillStyle = e.boost > .1 ? '#8fe0ff' : '#1fa2ff'; g.fillRect(400, 164, 112 * clamp(e.nitro, 0, 1), 18); g.fillStyle = '#e9f2ff'; g.font = '700 34px BC,sans-serif'; g.fillText((e.rpm / 1000).toFixed(1), 440, 152);
+    if (e.brk) { g.fillStyle = '#ff3a22'; g.fillRect(18, 100, 14, 70); } if (Math.abs(e.slip) > .14) { g.fillStyle = '#ffc21a'; g.font = '700 26px BC,sans-serif'; g.fillText('TC', 612, 140); } t.needsUpdate = true;
   }
   map(e, race) {
     const { g, t } = this.nav, T = this.track, k = .30, W = 384, H = 196; g.fillStyle = '#070b11'; g.fillRect(0, 0, W, H); g.save(); g.translate(W * .5, H * .62); g.rotate(e.yaw); g.lineCap = 'round'; g.lineJoin = 'round';
     for (const [w, c] of [[17, '#22303f'], [9, '#7e93ab']]) { g.beginPath(); let on = 0; for (let i = -70; i <= 150; i += 2) { const j = (Math.round(e.s / T.st) + i + T.n * 2) % T.n, x = (T.x[j] - e.x) * k * -1, y = (T.z[j] - e.z) * k * -1; on ? g.lineTo(x, y) : g.moveTo(x, y); on = 1; } g.lineWidth = w; g.strokeStyle = c; g.stroke(); }
     for (const c of race.cars) if (c !== e) { const x = (c.x - e.x) * -k, y = (c.z - e.z) * -k; if (Math.hypot(x, y) > 240) continue; g.fillStyle = '#ffb21a'; g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); } g.restore(); g.fillStyle = '#28b6ff'; g.beginPath(); g.moveTo(W / 2, H * .62 - 15); g.lineTo(W / 2 + 10, H * .62 + 10); g.lineTo(W / 2 - 10, H * .62 + 10); g.fill();
-    g.fillStyle = '#0d141dcc'; g.fillRect(0, 0, W, 34); g.fillStyle = '#dce8f5'; g.font = '700 24px "Barlow Condensed",sans-serif'; g.textAlign = 'left'; g.fillText(`P${e.pos || 1}/${race.cars.length}`, 12, 26); g.textAlign = 'right'; const L = clamp(Math.floor(e.prog / T.L) + 1, 1, race.laps); g.fillText(`LAP ${L}/${race.laps}`, W - 12, 26); t.needsUpdate = true;
+    g.fillStyle = '#0d141dcc'; g.fillRect(0, 0, W, 34); g.fillStyle = '#dce8f5'; g.font = '700 24px BC,sans-serif'; g.textAlign = 'left'; g.fillText(`P${e.pos || 1}/${race.cars.length}`, 12, 26); g.textAlign = 'right'; const L = clamp(Math.floor(e.prog / T.L) + 1, 1, race.laps); g.fillText(`LAP ${L}/${race.laps}`, W - 12, 26); t.needsUpdate = true;
   }
   // rear view: the world drawn once more, small and only every few frames
   mirror(r, scene, M, quat, world) {

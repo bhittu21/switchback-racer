@@ -1,6 +1,8 @@
 // Sky physics: Rayleigh + Mie + ozone single scattering (computed once per race into a small table)
 // and ray-marched volumetric clouds, refreshed a few tiles per frame into a sky dome.
 import { THREE, clamp } from './core.js';
+import { load } from './models.js';
+import { gunzipSync } from '../lib/fflate.js';
 const Rg = 6360e3, Rt = 6440e3, bR = [5.8e-6, 13.5e-6, 33.1e-6], oz = [.65e-6, 1.88e-6, .085e-6], HR = 8000, HM = 1200, PI = Math.PI;
 const dens = h => [Math.exp(-h / HR), Math.exp(-h / HM), Math.max(0, 1 - Math.abs(h - 25000) / 15000)];
 const exit = (h, mu) => { const r = Rg + h, b = r * mu; return -b + Math.sqrt(b * b + Rt * Rt - r * r); };
@@ -26,7 +28,7 @@ export const ATMOS = `uniform sampler2D uSky;uniform float uAz;vec3 airlight(vec
 
 let vol = null; // 64^3 tileable noise: r Perlin-Worley shapes, g fine erosion
 export async function cloudNoise(url) {
-  if (vol) return vol; const im = new Image(); im.src = url; await im.decode(); const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); const p = g.getImageData(0, 0, 512, 512).data, o = new Uint8Array(64 * 64 * 64 * 2); let q = 0; for (let k = 0; k < 64; k++) for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) { const s = (((k >> 3) * 64 + j) * 512 + (k & 7) * 64 + i) * 4; o[q++] = p[s]; o[q++] = p[s + 1]; }
+  if (vol) return vol; const p = gunzipSync(await load(url)), M = 512 * 512, o = new Uint8Array(64 * 64 * 64 * 2); let q = 0; for (let k = 0; k < 64; k++) for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) { const s = ((k >> 3) * 64 + j) * 512 + (k & 7) * 64 + i; o[q++] = p[s]; o[q++] = p[M + s]; }
   const t = new THREE.Data3DTexture(o, 64, 64, 64); t.format = THREE.RGFormat; t.type = THREE.UnsignedByteType; t.unpackAlignment = 1; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.needsUpdate = true; return vol = t;
 }
 const f3 = a => `vec3(${a.map(v => (+v).toFixed(4)).join(',')})`;

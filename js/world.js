@@ -1,26 +1,25 @@
 // The mountain: terrain, road, tunnels, bridges, forest, sky and weather.
 import { THREE, Track, clamp, lerp, sstep, rng } from './core.js';
 import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
-import { gltf, flat } from './models.js';
+import { gltf, flat, load } from './models.js';
+import { gunzipSync } from '../lib/fflate.js';
 import { WEATHER } from './weather.js';
 import { Flags } from './cloth.js';
 import { Atmosphere, Clouds, ATMOS, cloudNoise } from './atmos.js';
 import { erosionNormals, waves, waveGLSL } from './terrainfx.js';
 const V3 = THREE.Vector3, SIZE = 2048, N = 1024, HALF = 1024, CELL = 2;
 const loader = new THREE.TextureLoader(), cache = new Map();
-// fetched as blobs so pixel reads work on any host
-const blobUrl = async n => { const q = await fetch('assets/' + n); if (!q.ok) throw new Error('missing ' + n); return URL.createObjectURL(await q.blob()); };
+// Pictures are stored as .bin so that no host or image optimiser can resize or recompress them on the way.
+const blobUrl = async n => { const b = await load('assets/' + n); return URL.createObjectURL(new Blob([b], { type: b[0] === 0xFF ? 'image/jpeg' : 'image/webp' })); };
 export function tex(name, srgb = false, wrap = true) {
   if (cache.has(name)) return cache.get(name);
   const p = blobUrl(name).then(u => loader.loadAsync(u)).then(t => { if (srgb) t.colorSpace = THREE.SRGBColorSpace; if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; });
-  cache.set(name, p); return p;
+  p.catch(() => cache.delete(name)); cache.set(name, p); return p;
 }
+// Mountain heights: plain numbers (high bytes, low bytes, distance to road), never a picture. Checked before use.
 async function heights(url, n, lo, hi) {
-  const img = new Image(); img.src = await blobUrl(url); await img.decode();
-  const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' }); g.drawImage(img, 0, 0);
-  const p = g.getImageData(0, 0, n, n).data, h = new Float32Array(n * n), dist = new Uint8Array(n * n);
-  for (let i = 0; i < h.length; i++) { h[i] = lo + (p[i * 4] * 256 + p[i * 4 + 1]) / 65535 * (hi - lo); dist[i] = p[i * 4 + 2]; }
-  return { h, dist };
+  const raw = gunzipSync(await load('assets/' + url)), N2 = n * n; if (raw.length !== N2 * 3) throw new Error('damaged map file ' + url); const h = new Float32Array(N2), k = (hi - lo) / 65535;
+  for (let i = 0; i < N2; i++) h[i] = lo + (raw[i] * 256 + raw[N2 + i]) * k; return { h, dist: raw.slice(N2 * 2) };
 }
 function normalTex(h, n, cell) {
   const o = new Uint8Array(n * n * 4);
@@ -35,6 +34,10 @@ export const U = { uTime: { value: 0 }, uHeadP: { value: new V3() }, uHeadD: { v
 
 // Atmosphere replaces three's flat fog in every material, before tone mapping.
 const OPAQUE = THREE.ShaderChunk.opaque_fragment;
+{ // sun shadows: five filtered samples instead of seventeen, close to the same look for a third of the cost
+  const c = THREE.ShaderChunk.shadowmap_pars_fragment, t = (a, b) => `texture2DCompare( shadowMap, shadowCoord.xy + vec2( ${a}, ${b} ), shadowCoord.z )`, a = c.indexOf('shadow = (', c.indexOf('SHADOWMAP_TYPE_PCF )')), b = c.indexOf(';', c.indexOf('1.0 / 17.0', a));
+  if (a > 0 && b > a) THREE.ShaderChunk.shadowmap_pars_fragment = c.slice(0, a) + `shadow = ( ${t('dx2', 'dy0')} + ${t('dx1', 'dy2')} + ${t('dx3', 'dy1')} + ${t('dx0', 'dy3')} + ${t('0.0', '0.0')} ) * 0.2` + c.slice(b);
+}
 function installFog(w, sun) {
   const C = THREE.ShaderChunk;
   C.fog_pars_vertex = `#ifdef USE_FOG\n varying vec3 vFogP;\n#endif`;
@@ -66,7 +69,7 @@ export function lit(mat, { pars = '', vpars = '', vert = '', map = '', rough = '
       #endif
       vW=(modelMatrix*q).xyz;}`);
     let f = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + LIT_PARS + pars)
-      .replace('#include <map_fragment>', (noMask ? '' : `{vec3 m0=texture2D(uM,(vW.xz+${HALF}.)/${SIZE}.).rgb;gSun=m0.b;gAo=m0.g;}\n`) + '#include <map_fragment>\n' + map)
+      .replace('#include <map_fragment>', (noMask ? '' : `{vec3 m0=texture2D(uM,(vW.xz+${HALF}.)/${SIZE}.).rgb;gSun=m0.b;gAo=max(m0.g,.36);}\n`) + '#include <map_fragment>\n' + map)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       ${cs && cloudSh ? `gSun*=1.-${cloudSh}*smoothstep(.50,.62,texture2D(uNoise,vW.xz/1500.+uTime*vec2(.0042,.0028)).r*.72+texture2D(uNoise,vW.xz/520.+uTime*vec2(.0042,.0028)*2.9).g*.28);` : ''}
       reflectedLight.directDiffuse*=gSun;reflectedLight.directSpecular*=gSun;reflectedLight.indirectDiffuse*=gAo*${amb.toFixed(2)};reflectedLight.indirectSpecular*=gAo;
@@ -83,21 +86,22 @@ export class World {
   constructor(renderer, q) { this.r = renderer; this.q = q; this.scene = new THREE.Scene(); this.scene.matrixWorldAutoUpdate = true; this.disposables = []; }
   async load(map, weather, progress = () => { }) {
     this.map = map; this.wkey = weather; let w = this.w = WEATHER[weather], s = this.scene; const ember = this.ember = map === 'ember';
-    const j = await (await fetch(`assets/${map}.json`)).json(); const T = this.track = new Track(j); progress(.1);
-    const [near, far, mImg] = await Promise.all([heights(map + '-h.png', N, j.lo, j.hi), heights(map + '-f.png', 257, j.flo, j.fhi), tex(map + '-m.jpg', false, false)]); progress(.35);
+    const j = JSON.parse(new TextDecoder().decode(await load(`assets/${map}.json`))); const T = this.track = new Track(j); progress(.1);
+    const [near, far, mImg] = await Promise.all([heights(map + '-h.bin', N, j.lo, j.hi), heights(map + '-f.bin', 257, j.flo, j.fhi), tex(map + '-m.bin', false, false)]); progress(.35);
     this.H = near.h; this.D = near.dist;
-    const P = this.q.tier > 1 ? '' : 's/', tx = {}, get = (k, f, c, wr) => tex(P + f, c, wr).then(t => { t.anisotropy = this.q.tier > 1 ? 8 : 4; tx[k] = t; });
+    const P = this.q.full ? '' : 's/', tx = {}, get = (k, f, c, wr) => tex((this.q.tier > 1 && k.startsWith('trees') ? '' : P) + f, c, wr).then(t => { t.anisotropy = this.q.full ? 8 : 4; tx[k] = t; });
     const cl = ember ? 'cliff' : 'rock', fl = ember ? 'soil' : 'grass', fr = ember ? 'sand' : 'mead';
-    await Promise.all([get('rock', cl + '.webp', true), get('rock_n', cl + '_n.jpg'), get('flat', fl + '.webp', true), get('flat_n', fl + '_n.jpg'), get('far', fr + '.webp', true), get('scree', 'scree.webp', true), get('road', 'road.webp', true), get('road_n', 'road_n.jpg'), get('conc', 'conc.webp', true), get('snow', 'snow.webp', true),
-      get('bush', 'bush.webp', true, false), get('bush_n', 'bush_n.webp', false, false), get('tuft', 'tuft.webp', true, false), ...(ember ? [] : [get('trees', 'trees2.webp', true, false), get('trees_n', 'trees2_n.webp', false, false)]),
-      tex('noise.jpg').then(t => tx.noise = t), tex('water_n.jpg').then(t => tx.water_n = t), gltf(`assets/m/rock_${ember ? 'e' : 's'}.glb`).then(g => this.rockG = g)]);
+    await Promise.all([get('rock', cl + '.bin', true), get('rock_n', cl + '_n.bin'), get('flat', fl + '.bin', true), get('flat_n', fl + '_n.bin'), get('far', fr + '.bin', true), get('scree', 'scree.bin', true), get('road', 'road.bin', true), get('road_n', 'road_n.bin'), get('conc', 'conc.bin', true), get('snow', 'snow.bin', true),
+      get('bush', 'bush.bin', true, false), get('bush_n', 'bush_n.bin', false, false), get('tuft', 'tuft.bin', true, false), ...(ember ? [] : [get('trees', 'trees2.bin', true, false), get('trees_n', 'trees2_n.bin', false, false)]),
+      tex('noise.bin').then(t => tx.noise = t), tex('water_n.bin').then(t => tx.water_n = t), gltf(`assets/m/rock_${ember ? 'e' : 's'}.glb`).then(g => this.rockG = g)]);
     this.tx = tx; progress(.6);
     { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(mImg.image, 0, 0, 512, 512); this.maskPx = g.getImageData(0, 0, 512, 512).data; }
-    U.uM.value = mImg; U.uNoise.value = tx.noise;
+    // the shading map reads top-down like the heights; flipped, every shadow lands on the wrong side of the map
+    if (mImg.flipY) { mImg.flipY = false; mImg.needsUpdate = true; } U.uM.value = mImg; U.uNoise.value = tx.noise;
     this.sun = new V3(...j.sun).normalize();
     { // the scattering table also colours the haze, so sky and distance always agree
       const a = this.atmo = new Atmosphere({ sun: this.sun, elev: w.elev, mie: w.mie, power: w.pw }), mx = (p, q) => p.map((v, i) => v + (Math.min(q[i], 2.4) - v) * (1 - w.art)); w = this.w = { ...w, fog: mx(w.fog, a.at(.06, 1.7)), fs: mx(w.fs, a.at(.06, 0)) }; }
-    this.vol = await cloudNoise('assets/cloud3d.png'); installFog(w, j.sun); fogKey = map + weather + (this.q.tier); cloudSh = this.q.tier > 1 && !w.gloom && !w.night ? (w.low ? '.35' : '.62') : '';
+    this.vol = await cloudNoise('assets/cloud3d.bin'); installFog(w, j.sun); fogKey = map + weather + (this.q.tier); cloudSh = this.q.tier > 1 && !w.gloom && !w.night ? (w.low ? '.35' : '.62') : '';
     s.fog = new THREE.FogExp2(0, 1); s.background = null;
     const sunL = this.sunL = new THREE.DirectionalLight(new THREE.Color(...w.sun), w.si); s.add(sunL, sunL.target); sunL.position.copy(this.sun).multiplyScalar(120);
     if (this.q.shadow) { sunL.castShadow = true; sunL.shadow.mapSize.setScalar(this.q.shadow); const c = sunL.shadow.camera, e = this.q.tier > 2 ? 52 : this.q.tier > 1 ? 34 : 20; c.left = c.bottom = -e; c.right = c.top = e; c.near = 20; c.far = 240; sunL.shadow.bias = -.0012; sunL.shadow.normalBias = .05; }
@@ -142,7 +146,7 @@ export class World {
         map: `
         ${portal ? `for(int i=0;i<4;i++){vec4 a=uPort[i*2],b=uPort[i*2+1];vec3 q=vW-a.xyz;float al=q.x*b.x+q.z*b.y,la=q.x*b.y-q.z*b.x;if(abs(al)<6.5&&abs(la)<10.8&&q.y<9.6)discard;}` : ''}
         vec2 muv=(vW.xz+${half}.+${cell / 2}.)/${(n * cell)}.;vec4 er=texture2D(uN,muv);gN=normalize(er.xyz*2.-1.);float gul=er.a;
-        ${isFar ? 'float fl=.4;gSun=1.;gAo=1.;' : `vec3 mk=texture2D(uM,(vW.xz+${HALF + 1}.)/${SIZE}.).rgb;float fl=mk.r;gAo=mk.g;gSun=mk.b;`}
+        ${isFar ? 'float fl=.4;gSun=1.;gAo=1.;' : `vec3 mk=texture2D(uM,(vW.xz+${HALF + 1}.)/${SIZE}.).rgb;float fl=mk.r;gAo=max(mk.g,.36);gSun=mk.b;`}
         gAo*=mix(1.,.55+.75*gul,smoothstep(.97,.75,gN.y));fl=max(fl,smoothstep(.46,.18,gul)*.85);float cd=length(vFogP);vec3 nz=texture2D(uNoise,vW.xz/420.).rgb;vec3 nz2=texture2D(uNoise,vW.xz/53.).rgb;
         vec3 an=abs(gN);float bx=smoothstep(.35,.65,an.x/(an.x+an.z+.001));vec2 ux=vec2(vW.z,vW.y),uz=vec2(vW.x,vW.y);
         vec2 ur=mix(uz,ux,step(.5,bx)+(nz2.r-.5)*0.);bool near_=cd<${isFar ? '0.' : hi ? '420.' : '150.'};
@@ -183,7 +187,7 @@ export class World {
       let lo = 1e9, hh = -1e9, rd = 255; for (let b = 0; b <= CH; b += 2) for (let a = 0; a <= CH; a += 2) { const k = Math.min(cj * CH + b, N - 1) * N + Math.min(ci * CH + a, N - 1), h = near.h[k]; if (h < lo) lo = h; if (h > hh) hh = h; if (near.dist[k] < rd) rd = near.dist[k]; }
       const x = ci * CH * CELL - HALF, z = cj * CH * CELL - HALF, box = new THREE.Box3(new V3(x, lo - 12, z), new V3(x + 128, hh + 2, z + 128));
       const p = this.portals.some((v, i) => i % 2 === 0 && v.y > -999 && box.containsPoint(new V3(v.x, clamp(v.y, lo, hh), v.z)) || (i % 2 === 0 && box.distanceToPoint(new V3(v.x, clamp(v.y, lo, hh), v.z)) < 16));
-      const m = new THREE.Mesh(this.lods[2], p ? matP : mat); m.position.set(x, 0, z); m.updateMatrixWorld(); m.matrixAutoUpdate = false; m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = 3; this.scene.add(m); this.chunks.push({ m, box, road: rd < 30, c: box.getCenter(new V3()) });
+      const m = new THREE.Mesh(this.lods[2], p ? matP : mat); m.position.set(x, 0, z); m.updateMatrixWorld(); m.matrixAutoUpdate = false; m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = 3; this.scene.add(m); this.chunks.push({ m, box, near: this.portals.some((v, i) => i % 2 === 0 && v.y > -999 && Math.hypot(Math.max(x - v.x, 0, v.x - x - 128), Math.max(z - v.z, 0, v.z - z - 128)) < 40), road: rd < 30, c: box.getCenter(new V3()) });
     }
     { // distant peaks
       const v = [], ix = [], id = new Map(), vid = (i, k) => { const q = k * 257 + i; if (!id.has(q)) { id.set(q, v.length / 3); v.push(i * 48 - 6144, 0, k * 48 - 6144); } return id.get(q); };
@@ -259,7 +263,7 @@ export class World {
     for (const [a, b] of this.split([[0, T.n]], 48)) { const me = new THREE.Mesh(this.sweep(a, b, prof), m); me.receiveShadow = true; me.renderOrder = 1; this.add(me); }
     // ramps
     const stripes = document.createElement('canvas'); stripes.width = 256; stripes.height = 256; { const g = stripes.getContext('2d'); g.fillStyle = '#2b2d30'; g.fillRect(0, 0, 256, 256); for (let i = 0; i < 4; i++) { g.fillStyle = '#ffb400'; g.beginPath(); const y = i * 64; g.moveTo(20, y + 50); g.lineTo(128, y + 14); g.lineTo(236, y + 50); g.lineTo(236, y + 28); g.lineTo(128, y - 8); g.lineTo(20, y + 28); g.fill(); } }
-    const st = new THREE.CanvasTexture(stripes); st.colorSpace = THREE.SRGBColorSpace; st.wrapT = THREE.RepeatWrapping; const rm = lit(new THREE.MeshStandardMaterial({ map: st, roughness: .55, metalness: .3, side: THREE.DoubleSide }), { key: 'ramp' });
+    const st = new THREE.CanvasTexture(stripes); st.colorSpace = THREE.SRGBColorSpace; st.wrapT = THREE.RepeatWrapping; const rm = lit(new THREE.MeshStandardMaterial({ map: st, roughness: .85, metalness: 0, envMapIntensity: .6, side: THREE.DoubleSide }), { key: 'ramp' });
     for (const r of T.rampAt) {
       const v = [], uv = [], ix = [], K = 14; for (let i = 0; i <= K; i++) for (const e of [1, -1]) { const p = T.pos(r.s + r.len * i / K, r.d + e * r.w), y = T.ramp(r.s + Math.min(r.len * i / K, r.len - .01), r.d); v.push(p.x, p.y + y + .06, p.z, p.x, p.y, p.z); uv.push(e * .5 + .5, i / K * 3, e * .5 + .5, i / K * 3); }
       for (let i = 0; i < K; i++) { const a = i * 4, b = a + 4; ix.push(a, b, a + 2, a + 2, b, b + 2, a, a + 1, b, b, a + 1, b + 1, a + 2, b + 2, a + 3, b + 2, b + 3, a + 3); } const e = K * 4; ix.push(e, e + 1, e + 2, e + 2, e + 1, e + 3);
@@ -289,7 +293,7 @@ export class World {
     { const km = lit(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .62 }), { key: 'kerb', vpars: 'varying vec2 vK;', vert: 'vK=uv;', pars: 'varying vec2 vK;', map: `{float q=step(.5,fract(vK.y/2.4));vec3 a=mix(vec3(.62,.61,.58),vec3(.50,.035,.02),q);float n=texture2D(uNoise,vK.yx/7.).g;a*=.55+.75*n;a=mix(a,vec3(.06),smoothstep(.62,.80,texture2D(uNoise,vK.yx/vec2(3.,1.3)).r)*.6);diffuseColor.rgb=a;}` }), kr = []; let a = -1, sg = 0;
       for (let i = 0; i <= T.n; i++) { const k = i < T.n ? T.k[i] : 0, on = Math.abs(k) > .0052 && '02'.includes(T.f[i % T.n]); if (on && a < 0) { a = i; sg = Math.sign(k); } if (a >= 0 && (!on || Math.sign(k) !== sg)) { if (i - a > 5) kr.push([Math.max(a - 3, 0), Math.min(i + 3, T.n - 1), sg]); a = on ? i : -1; sg = Math.sign(k); } }
       const bd = []; for (const [p, q, g] of kr) { const pr = [[g * 8.72, .032], [g * 8.95, .075], [g * 9.45, .10], [g * 9.62, .02]]; const me = new THREE.Mesh(this.sweep(p, q, g > 0 ? pr : pr.slice().reverse()), km); me.receiveShadow = true; me.renderOrder = 1; this.add(me); me.geometry.computeBoundingSphere(); this.trees.push({ m: me, c: me.geometry.boundingSphere.center, far: 700 }); for (const m of [150, 100, 50]) bd.push([p * T.st - m, -g, m]); }
-      for (const m of [150, 100, 50]) { const c = document.createElement('canvas'); c.width = 128; c.height = 160; const g = c.getContext('2d'); g.fillStyle = '#f2f1ec'; g.fillRect(0, 0, 128, 160); g.fillStyle = '#c4210e'; for (let i = 0; i < m / 50; i++) { g.beginPath(); g.moveTo(8, 104 + i * 18); g.lineTo(120, 90 + i * 18); g.lineTo(120, 100 + i * 18); g.lineTo(8, 114 + i * 18); g.fill(); } g.fillStyle = '#111'; g.font = '800 74px "Barlow Condensed",sans-serif'; g.textAlign = 'center'; g.fillText(m, 64, 72); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const L = bd.filter(b => b[2] === m && b[0] > 0 && T.at(b[0], o).f === '0').map(b => ({ s: b[0], m: place(b[0], b[1] * 10.75, 1.45, Math.PI) })); chunkI(new THREE.PlaneGeometry(.95, 1.2), lit(new THREE.MeshStandardMaterial({ map: t, roughness: .5, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: night ? .3 : .02 }), { key: 'chev' }), L); chunkI(new THREE.BoxGeometry(.07, 1.6, .05).translate(0, -.8, .04), steel, L); } }
+      for (const m of [150, 100, 50]) { const c = document.createElement('canvas'); c.width = 128; c.height = 160; const g = c.getContext('2d'); g.fillStyle = '#f2f1ec'; g.fillRect(0, 0, 128, 160); g.fillStyle = '#c4210e'; for (let i = 0; i < m / 50; i++) { g.beginPath(); g.moveTo(8, 104 + i * 18); g.lineTo(120, 90 + i * 18); g.lineTo(120, 100 + i * 18); g.lineTo(8, 114 + i * 18); g.fill(); } g.fillStyle = '#111'; g.font = '800 74px BC,sans-serif'; g.textAlign = 'center'; g.fillText(m, 64, 72); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const L = bd.filter(b => b[2] === m && b[0] > 0 && T.at(b[0], o).f === '0').map(b => ({ s: b[0], m: place(b[0], b[1] * 10.75, 1.45, Math.PI) })); chunkI(new THREE.PlaneGeometry(.95, 1.2), lit(new THREE.MeshStandardMaterial({ map: t, roughness: .5, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: night ? .3 : .02 }), { key: 'chev' }), L); chunkI(new THREE.BoxGeometry(.07, 1.6, .05).translate(0, -.8, .04), steel, L); } }
     // lamp posts
     { const ps = [], gl = []; for (let k = 0; k * 64 < T.L - 30; k++) { const s = (k + .5) * 64, side = (k % 2) * 2 - 1; if (T.at(s, o).f !== '0' && o.f !== '2') continue; ps.push({ s, m: place(s, side * 10.7, 0, side > 0 ? 0 : Math.PI) }); const p = T.pos(s, side * 7.6, {}); gl.push(p.x, p.y + 7.75, p.z); }
       const pole = new THREE.CylinderGeometry(.07, .12, 8, 6).translate(0, 4, 0), arm = new THREE.BoxGeometry(3.2, .09, .09).translate(-1.5, 7.95, 0), head = new THREE.BoxGeometry(.95, .1, .34).translate(-3.1, 7.9, 0); chunkI(mergeGeometries([pole.toNonIndexed(), arm.toNonIndexed(), head.toNonIndexed()]), steel, ps, true);
@@ -310,8 +314,8 @@ export class World {
     // tunnel portals
     { const sh = new THREE.Shape(); const W = 21, Ht = 14.5; sh.moveTo(-W, -5); sh.lineTo(-W, 8.5); sh.lineTo(-W + 5, Ht - 1.5); sh.lineTo(-8, Ht); sh.lineTo(8, Ht); sh.lineTo(W - 5, Ht - 1.5); sh.lineTo(W, 8.5); sh.lineTo(W, -5); const ho = new THREE.Path(); const q = arch.map(p => [p[0] * .99, p[1]]); ho.moveTo(q[0][0], -5); q.forEach(p => ho.lineTo(...p)); ho.lineTo(q.at(-1)[0], -5); sh.holes.push(ho);
       const g = new THREE.ExtrudeGeometry(sh, { depth: 5.5, bevelEnabled: true, bevelSize: .25, bevelThickness: .25, bevelSegments: 1 }), rim = new THREE.Shape(); q.forEach((p, i) => i ? rim.lineTo(p[0] * 1.09, p[1] * 1.06 + .1) : rim.moveTo(p[0] * 1.09, -1)); rim.lineTo(q.at(-1)[0] * 1.09, -1); const h2 = new THREE.Path(); h2.moveTo(q[0][0], -1); q.forEach(p => h2.lineTo(...p)); h2.lineTo(q.at(-1)[0], -1); rim.holes.push(h2); const g2 = new THREE.ExtrudeGeometry(rim, { depth: 1.1, bevelEnabled: false });
-      for (const p of this.portalS) { const M = place(p.s, 0, 0, p.dir > 0 ? Math.PI : 0); for (const [gg, off] of [[g, -3.6], [g2, 1.6]]) { const me = new THREE.Mesh(gg, conc); me.applyMatrix4(M); me.translateZ(off); me.castShadow = me.receiveShadow = true; this.add(me); }
-        const len = this.runs('1').map(([a, b]) => (b - a) * T.st).sort((a, b) => a - b)[0]; const c = document.createElement('canvas'); c.width = 512; c.height = 96; const x = c.getContext('2d'); x.fillStyle = '#1c5a34'; x.fillRect(0, 0, 512, 96); x.strokeStyle = '#fff'; x.lineWidth = 4; x.strokeRect(6, 6, 500, 84); x.fillStyle = '#fff'; x.font = '700 38px "Barlow Condensed",sans-serif'; x.textAlign = 'center'; x.fillText((this.ember ? 'RED WALL' : 'GRAUHORN') + '  TUNNEL  ' + Math.round(len / 10) * 10 + ' m', 256, 61); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const sg = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 1.8), new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color().setScalar(night ? .5 : .8) })); sg.applyMatrix4(M); sg.translateZ(2.9); sg.translateY(10.6); this.add(sg); } }
+      for (const p of this.portalS) { const M = place(p.s, 0, 0, p.dir > 0 ? Math.PI : 0); for (const [gg, off] of [[g, -3.6], [g2, 1.6]]) { const me = new THREE.Mesh(gg, conc); me.applyMatrix4(M); me.translateZ(off + (p.dir < 0 ? 3.2 : 0)); me.castShadow = me.receiveShadow = true; this.add(me); }
+        const len = this.runs('1').map(([a, b]) => (b - a) * T.st).sort((a, b) => a - b)[0]; const c = document.createElement('canvas'); c.width = 512; c.height = 96; const x = c.getContext('2d'); x.fillStyle = '#1c5a34'; x.fillRect(0, 0, 512, 96); x.strokeStyle = '#fff'; x.lineWidth = 4; x.strokeRect(6, 6, 500, 84); x.fillStyle = '#fff'; x.font = '700 38px BC,sans-serif'; x.textAlign = 'center'; x.fillText((this.ember ? 'RED WALL' : 'GRAUHORN') + '  TUNNEL  ' + Math.round(len / 10) * 10 + ' m', 256, 61, 470); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const sg = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 1.8), new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color().setScalar(night ? .5 : .8) })); sg.applyMatrix4(M); sg.translateZ(2.9 + (p.dir < 0 ? 3.2 : 0)); sg.translateY(10.6); this.add(sg); } }
     // avalanche gallery (serpent): roof, wall on the cliff side, columns on the valley side
     for (const [a, b] of this.runs('3')) {
       const mid = T.at((a + b) / 2 * T.st), hl = this.height(mid.x + Math.cos(mid.h) * 30, mid.z - Math.sin(mid.h) * 30), hr = this.height(mid.x - Math.cos(mid.h) * 30, mid.z + Math.sin(mid.h) * 30), e = hl > hr ? 1 : -1;
@@ -331,13 +335,15 @@ export class World {
       this.add(new THREE.Mesh(mergeGeometries(cab), steel)); const bl = [0, 1].map(i => { const e = i * 2 - 1; return [c.x + Math.cos(c.h) * 12.2 * e, top + 1, c.z - Math.sin(c.h) * 12.2 * e]; }).flat(); this.glow(bl, [1, .05, .03], night || w.gloom ? 4 : 1.6);
     }
     // start gantry
-    { const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#e8350f'; g.fillRect(0, 0, 1024, 128); g.fillStyle = '#fff'; g.font = 'italic 800 96px "Barlow Condensed",sans-serif'; g.textAlign = 'center'; g.fillText('SWITCHBACK', 512, 98); for (let i = 0; i < 4; i++) for (let k = 0; k < 6; k++) { g.fillStyle = (i + k) % 2 ? '#fff' : '#111'; g.fillRect(k * 32, i * 32, 32, 32); g.fillRect(1024 - 192 + k * 32, i * 32, 32, 32); }
+    { const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#e8350f'; g.fillRect(0, 0, 1024, 128); g.fillStyle = '#fff'; g.font = 'italic 800 96px BC,sans-serif'; g.textAlign = 'center'; g.fillText('SWITCHBACK', 512, 98); for (let i = 0; i < 4; i++) for (let k = 0; k < 6; k++) { g.fillStyle = (i + k) % 2 ? '#fff' : '#111'; g.fillRect(k * 32, i * 32, 32, 32); g.fillRect(1024 - 192 + k * 32, i * 32, 32, 32); }
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const pr = [new THREE.BoxGeometry(.7, 9, .7).translate(11, 4.5, 0), new THREE.BoxGeometry(.7, 9, .7).translate(-11, 4.5, 0), new THREE.BoxGeometry(23, .35, .8).translate(0, 8.9, 0), new THREE.BoxGeometry(23, .35, .8).translate(0, 6.3, 0)]; const M = place(1.5, 0); const me = new THREE.Mesh(mergeGeometries(pr), steel); me.applyMatrix4(M); this.add(me); const bm = new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color().setScalar(night ? .8 : 1) }); for (const f of [0, Math.PI]) { const b = new THREE.Mesh(new THREE.PlaneGeometry(22, 2.4), bm); b.applyMatrix4(M); b.translateY(7.6); b.rotateY(f); b.translateZ(.45); this.add(b); } }
   }
   glow(pos, col, size) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { c: { value: new THREE.Color(...col) }, z: { value: size } }, vertexShader: `uniform float z;varying float k;void main(){vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;gl_PointSize=min(z*420./max(-p.z,1.),160.);k=exp(p.z*.0022);}`, fragmentShader: `uniform vec3 c;varying float k;void main(){float r=length(gl_PointCoord-.5)*2.;float a=max(0.,1.-r);gl_FragColor=vec4(c*(a*a*a*2.2+smoothstep(.16,.05,r)*7.)*k,1.);}` }); const p = new THREE.Points(g, m); p.frustumCulled = false; p.renderOrder = 8; this.add(p);
   }
 
+  // exact distance from the middle of the road
+  clear(x, z) { const T = this.track; let b = 1e9; for (let i = 0; i < T.n; i++) { const a = x - T.x[i], c = z - T.z[i], q = a * a + c * c; if (q < b) b = q; } return Math.sqrt(b); }
   nature() {
     const R = rng(77), T = this.track, ember = this.ember, w = this.w, Q = this.q, cells = new Map(), bushes = new Map(), rocks = new Map(), dens = [0, .42, .75, 1][Q.tier];
     this.plants = []; const push = (mp, x, z, v) => { if (mp === cells) this.plants.push(x, z, v.s * 12, v.y); const k = Math.floor((x + HALF) / 160) * 100 + Math.floor((z + HALF) / 160); if (!mp.has(k)) mp.set(k, []); mp.get(k).push(v); };
@@ -347,7 +353,7 @@ export class World {
       let x, z; if (R() < .72) { const s = R() * T.L, d = (12.5 + (R() ** 1.7) * 150) * (R() < .5 ? 1 : -1), o = T.at(s); if (o.f === '1') continue; x = o.x + Math.cos(o.h) * d; z = o.z - Math.sin(o.h) * d; } else { x = (R() - .5) * 1960; z = (R() - .5) * 1960; }
       const ii = clamp((x + HALF) / 2 | 0, 1, 1022), jj = clamp((z + HALF) / 2 | 0, 1, 1022), rd = this.D[jj * N + ii] / 2; if (rd < 12 || (rd < 34 && this.portals.some((v, i) => i % 2 === 0 && Math.hypot(v.x - x, v.z - z) < 40))) continue; const h = this.height(x, z); if (h < 1.2) continue;
       const nx = this.H[jj * N + ii + 1] - this.H[jj * N + ii - 1], nz = this.H[(jj + 1) * N + ii] - this.H[(jj - 1) * N + ii], ny = 4 / Math.hypot(nx, 4, nz), grove = Math.sin(x * .011 + Math.sin(z * .017) * 2) * Math.cos(z * .013 + x * .004) * .5 + .5, r = R(), sun = this.mask(x, z, 2), sh = .55 + .45 * sun;
-      if (!ember) { if (ny > .70 && h < 235 && r < grove * 1.15 + .12) { const tall = R() < .07 && h < 170, k = .75 + R() * .75; push(cells, x, z, { x, y: h - .3, z, s: (R() < .14 && rd < 60 ? .22 + R() * .2 : k) * (h > 180 ? .62 : 1) * (tall ? .95 : 1.25), t: tall ? (R() < .6 ? 0 : 1) : (R() < .5 ? 2 : 3), sh, b: R() }); } else if (ny > .72 && r > .86) push(bushes, x, z, { x, y: h - .08, z, s: .8 + R() * 1.3, t: R() < .5 ? 0 : 1, sh, b: R() }); }
+      if (!ember) { if (ny > .70 && h < 235 && r < grove * 1.15 + .12) { const tall = R() < .07 && h < 170, k = .75 + R() * .75; const v = { x, y: h - .3, z, s: (R() < .14 && rd < 60 ? .22 + R() * .2 : k) * (h > 180 ? .62 : 1) * (tall ? .95 : 1.25), t: tall ? (R() < .6 ? 0 : 1) : (R() < .5 ? 2 : 3), sh, b: R() }; if (rd > 26 || this.clear(x, z) > 10.6 + v.s * [9.56, 7.1, 6.14, 4.87][v.t] * .36) push(cells, x, z, v); } else if (ny > .72 && r > .86) push(bushes, x, z, { x, y: h - .08, z, s: .8 + R() * 1.3, t: R() < .5 ? 0 : 1, sh, b: R() }); }
       else if (ny > .80 && r < .5) push(bushes, x, z, { x, y: h - .06, z, s: r < .16 ? .7 + R() * .8 : 1.1 + R() * 1.3, t: r < .16 ? (R() < .5 ? 0 : 1) : (R() < .5 ? 2 : 3), sh, b: R() });
       if (r > .955 && ny > .6) { const s = (.4 + R() ** 3 * 3.4); push(rocks, x, z, { x, y: h + s * .15, z, s, a: R() * 6, sh }); }
     }
@@ -363,12 +369,12 @@ export class World {
         map: col + `diffuseColor*=vec4(ic.rgb*${tint},${Q.msaa ? 'smoothstep(.16,.62,ic.a)' : 'ic.a'});gSun=min(1.,vS*1.25-.15);gAo=(.75+.55*vS);float ga=dot(ic.rgb,vec3(.33));${w.snow ? 'gSn=1.;' : ''}`, end: '', cs: true,
         normal: `vec3 tn=${one ? 'textureGrad(uIn,vec2((mix(vI.x,vI.y,step(.5,vI.z))+vQ.x)/6.,vQ.y),dx,dy).rgb' : 'mix(textureGrad(uIn,vec2((vI.x+vQ.x)/6.,vQ.y),dx,dy).rgb,textureGrad(uIn,vec2((vI.y+vQ.x)/6.,vQ.y),dx,dy).rgb,vI.z)'}*2.-1.;tn=normalize(vRt*tn.x+vec3(0.,1.,0.)*tn.y+vFd*tn.z);${w.snow ? 'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.83,.90),smoothstep(.18,.62,tn.y)*.85);' : ''}gAdd+=vec3(${w.sun.map(v => (v * w.si * .022).toFixed(4)).join(',')})*gSun*pow(max(dot(vFd,-vec3(${this.sun.toArray().map(v => v.toFixed(4)).join(',')})),0.),2.)*vec3(1.,1.05,.5);normal=normalize((viewMatrix*vec4(tn,0.)).xyz);` });
       m.defines = { IMP: 1 }; const f0 = m.onBeforeCompile; m.onBeforeCompile = sd => { f0(sd); sd.fragmentShader = sd.fragmentShader.replace('uniform sampler2D uI,uIn;', 'uniform sampler2D uI,uIn;float gSn=0.;'); };
-      let dm = null; if (sh) { dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: .4 }); dm.onBeforeCompile = sd => { Object.assign(sd.uniforms, un, { uTime: U.uTime }); sd.vertexShader = sd.vertexShader.replace('#include <common>', '#include <common>\n' + vp).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vert(true)); if (!/varying vec2 vUv/.test(sd.vertexShader)) sd.vertexShader = sd.vertexShader; sd.fragmentShader = sd.fragmentShader.replace('#include <common>', '#include <common>\n' + pars).replace('#include <map_fragment>', col + 'diffuseColor.a=ic.a;'); }; dm.customProgramCacheKey = () => 'impd' + n; }
+      let dm = null; if (sh) { dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: .4 }); dm.onBeforeCompile = sd => { Object.assign(sd.uniforms, un, { uTime: U.uTime }); sd.vertexShader = sd.vertexShader.replace('#include <common>', '#include <common>\n' + vp).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vert(true)); if (!/varying vec2 vUv/.test(sd.vertexShader)) sd.vertexShader = sd.vertexShader; sd.fragmentShader = sd.fragmentShader.replace('#include <common>', '#include <common>\n' + pars).replace('#include <map_fragment>', col + 'diffuseColor.a=ic.a;'); }; dm.customProgramCacheKey = () => 'impd' + far + '_' + n; }
       for (const l of mp.values()) { const gg = new THREE.InstancedBufferGeometry(); gg.index = g.index; for (const k of ['position', 'normal', 'uv']) gg.setAttribute(k, g.attributes[k]); const ar = new Float32Array(l.length * 3), me = new THREE.InstancedMesh(gg, m, l.length); let hy = 0;
         l.forEach((a, i) => { M.makeScale(a.s, a.s, a.s).setPosition(a.x, a.y, a.z); me.setMatrixAt(i, M); ar.set([a.t, a.b * 6.28, a.sh], i * 3); hy = Math.max(hy, a.s * dim[a.t][1]); }); gg.setAttribute('aR', new THREE.InstancedBufferAttribute(ar, 3));
         const bs = new THREE.Box3(); l.forEach(a => bs.expandByPoint(P.set(a.x, a.y, a.z))); bs.max.y += hy; bs.expandByScalar(hy * .3); me.boundingSphere = bs.getBoundingSphere(new THREE.Sphere()); me.castShadow = !!sh; if (dm) me.customDepthMaterial = dm; this.trees.push({ m: me, c: me.boundingSphere.center, far: far + me.boundingSphere.radius - 110 }); this.add(me); }
     };
-    if (!ember) imp(cells, this.tx.trees, this.tx.trees_n, [[9.56, 19.11], [7.1, 14.2], [6.14, 12.27], [4.87, 9.75]], 1150, Q.tier > 1, 'vec3(.98,.94,.98)');
+    if (!ember) imp(cells, this.tx.trees, this.tx.trees_n, [[9.56, 19.11], [7.1, 14.2], [6.14, 12.27], [4.87, 9.75]], 1150, Q.shadow >= 2048, 'vec3(.98,.94,.98)');
     imp(bushes, this.tx.bush, this.tx.bush_n, [[2.01, 2.01], [1.44, 1.44], [1.07, 1.07], [.62, .62]], ember ? 300 : 260, Q.tier > 2, ember ? 'vec3(1.9,1.8,1.3)' : 'vec3(1.35,1.55,1.2)');
     // scanned boulders
     const src = []; this.rockG.scene.traverse(o => { if (o.isMesh) src.push(o); });
@@ -415,7 +421,7 @@ export class World {
   update(cam, focus, camVel, tunnel) {
     const f = this._f ??= new THREE.Frustum(), pm = this._pm ??= new THREE.Matrix4(); cam.updateMatrixWorld(); f.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const c = cam.position, k = [0, .6, 1, 1.4][this.q.tier], tk = [0, .75, 1, 1.4][this.q.tier], far = tunnel > .97 ? 700 : 1e9;
-    for (const h of this.chunks) { const d = h.box.distanceToPoint(c); const vis = d < far && f.intersectsBox(h.box); h.m.visible = vis; if (vis) { let l = d < 90 * k ? 0 : d < 260 * k ? 1 : d < 640 * k ? 2 : 3; if (h.road && l > 2) l = 2; h.m.geometry = this.lods[l]; } }
+    for (const h of this.chunks) { const d = h.box.distanceToPoint(c); const vis = d < far && f.intersectsBox(h.box); h.m.visible = vis; if (vis) { let l = d < 90 * k ? 0 : d < 260 * k ? 1 : d < 640 * k ? 2 : 3; if (h.near) l = 0; else if (h.road && l > 1) l = 1; h.m.geometry = this.lods[l]; } }
     for (const t of this.trees) t.m.visible = t.c.distanceTo(c) < t.far * tk + 110;
     if (this.sunL.castShadow) { const s = (this.q.tier > 2 ? 52 : this.q.tier > 1 ? 34 : 20) / this.q.shadow * 2, F = this._fp ??= new V3(); F.copy(focus); F.x = Math.round(F.x / s / 8) * s * 8; F.y = Math.round(F.y / s / 8) * s * 8; F.z = Math.round(F.z / s / 8) * s * 8; this.sunL.target.position.copy(F); this.sunL.position.copy(F).addScaledVector(this.sun, 110); }
     this.clouds?.update();
@@ -432,8 +438,8 @@ export class World {
   // visibility for a second small view (mirror); returns a function that restores the main one
   cull(cam, far) {
     const f = this._f2 ??= new THREE.Frustum(), pm = this._pm2 ??= new THREE.Matrix4(), S = this._sv ??= []; cam.updateProjectionMatrix(); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); f.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); S.length = 0;
-    for (const h of this.chunks) { S.push(h.m.visible, h.m.geometry); h.m.visible = h.box.distanceToPoint(cam.position) < 2000 && f.intersectsBox(h.box); h.m.geometry = this.lods[h.road ? 2 : 3]; } for (const t of this.trees) { S.push(t.m.visible); t.m.visible = t.c.distanceTo(cam.position) < Math.min(t.far, far) + 60; } const g = this.grassM?.visible; if (this.grassM) this.grassM.visible = false;
+    for (const h of this.chunks) { S.push(h.m.visible, h.m.geometry); h.m.visible = h.box.distanceToPoint(cam.position) < 2000 && f.intersectsBox(h.box); h.m.geometry = this.lods[h.near ? 0 : h.road ? 1 : 3]; } for (const t of this.trees) { S.push(t.m.visible); t.m.visible = t.c.distanceTo(cam.position) < Math.min(t.far, far) + 60; } const g = this.grassM?.visible; if (this.grassM) this.grassM.visible = false;
     return () => { let i = 0; for (const h of this.chunks) { h.m.visible = S[i++]; h.m.geometry = S[i++]; } for (const t of this.trees) t.m.visible = S[i++]; if (this.grassM) this.grassM.visible = g; };
   }
-  dispose() { const seen = new Set(); this.scene.traverse(o => { if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); } if (o.material) for (const m of [].concat(o.material)) m.dispose(); if (o.isInstancedMesh) o.dispose(); }); this.lods?.forEach(g => g.dispose()); for (const t of [this.nH, this.fH, this.dT, this.eN, this.eF, this.atmo?.tex, this.clouds]) t?.dispose(); this.envRT?.dispose(); this.pb?.dispose(); this.pe?.dispose(); this.pg?.dispose(); this.scene.clear(); }
+  dispose() { const seen = new Set(); this.scene.traverse(o => { if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); } if (o.material) for (const m of [].concat(o.material)) m.dispose(); if (o.isInstancedMesh) o.dispose(); }); this.lods?.forEach(g => g.dispose()); for (const t of [this.nH, this.fH, this.dT, this.eN, this.eF, this.atmo?.tex, this.clouds]) t?.dispose(); this.envRT?.dispose(); this.sunL?.dispose(); this.pb?.dispose(); this.pe?.dispose(); this.pg?.dispose(); this.scene.clear(); }
 }

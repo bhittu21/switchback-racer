@@ -60,6 +60,11 @@ Phones and tablets get on-screen buttons.
 
 Instanced wind-blown grass, anisotropic brushed-metal rims, contact shadows, impulse-based rigid-body crashes (`js/phys.js`), cloth flags (`js/cloth.js`), and a trackside broadcast camera (in `js/race.js`). Grass density and shading scale with the Graphics setting.
 
+Car and driving detail, one file each, joined through `js/plug.js` and `js/mods.js`:
+
+- `loft.js` lofted bodywork, `param.js` parametric wheels, tyres and brakes, `decals.js` liveries, numbers and plates, `bump.js` paint flake, carbon, tyre tread and road relief.
+- `envmap.js` moving reflections, `ray.js` suspension and camera ray casts, `flow.js` potential-flow air, spray and slipstream, `attrs.js` per-vertex dirt, wet, snow and dents, `feel.js` camera, wind and vibration.
+
 - Erosion noise carves water-cut gullies into the mountains (`js/terrainfx.js`), baked on the graphics card at load.
 - PBR terrain, rock, road, water and cars. Low graphics uses simpler terrain shading.
 - Ambient occlusion and sun rays (Medium and High), bloom, sharpening and smooth edges (all settings). The game lowers its own resolution when the frame rate drops.

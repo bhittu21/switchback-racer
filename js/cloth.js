@@ -1,5 +1,7 @@
 // Verlet cloth flags: distance constraints, wind pressure on each panel, and a gust from passing cars.
 import { THREE, clamp } from './core.js';
+import { velocity } from './flow.js';
+const GU = { x: 0, y: 0, z: 0 };
 const W = 13, H = 8, LX = 3.1, LY = 1.9, V3 = THREE.Vector3;
 class Cloth {
   constructor(ph) {
@@ -29,6 +31,6 @@ export class Flags {
   set(f, on) { this.im[f.k].setMatrixAt(f.j, on ? this.M.copy(this.R).setPosition(f.x, f.y, f.z) : this.Z); this.im[f.k].instanceMatrix.needsUpdate = true; }
   update(dt, cam, cars) {
     let best = null, bd = 2500, any = false; for (const f of this.L) { const d = (f.x - cam.x) ** 2 + (f.z - cam.z) ** 2; if (d < 90000) any = true; if (d < bd) { bd = d; best = f; } } if (!any) return; if (best !== this.near) { if (this.near) this.set(this.near, true); this.near = best; if (best) { this.set(best, false); this.hero.copy(this.cl[best.k]); this.hm.setMatrixAt(0, this.M.copy(this.R).setPosition(best.x, best.y, best.z)); this.hm.setColorAt(0, this.cc.setHex(best.c)); this.hm.instanceMatrix.needsUpdate = this.hm.instanceColor.needsUpdate = true; } } this.hm.visible = !!best;
-    this.acc = Math.min(this.acc + dt, .05); while (this.acc >= 1 / 60) { this.acc -= 1 / 60; this.t += 1 / 60; for (const c of this.cl) c.step(this.t, this.wind, null); if (best) { const g = this.gu.set(0, 0, 0); for (const c of cars) { const dx = best.x - c.x, dz = best.z - c.z, d2 = dx * dx + dz * dz; if (d2 > 900 || c.v < 12) continue; const k = c.v * .75 * Math.exp(-d2 / 260), vx = Math.sin(c.dir) * k + dx * k * .025, vz = Math.cos(c.dir) * k + dz * k * .025; g.x += vx * this.ax.x + vz * this.ax.z; g.z += vx * this.az.x + vz * this.az.z; g.y += k * .12; } if (g.length() > 45) g.setLength(45); this.hero.step(this.t, this.wind, g); } }
+    this.acc = Math.min(this.acc + dt, .05); while (this.acc >= 1 / 60) { this.acc -= 1 / 60; this.t += 1 / 60; for (const c of this.cl) c.step(this.t, this.wind, null); if (best) { const g = this.gu.set(0, 0, 0); for (const c of cars) { const dx = best.x - c.x, dz = best.z - c.z; if (dx * dx + dz * dz > 2500 || c.v < 12 || c.wreck) continue; velocity(c, best.x, best.y - 1, best.z, GU, 5.5); g.x += (GU.x * this.ax.x + GU.z * this.ax.z) * 3; g.z += (GU.x * this.az.x + GU.z * this.az.z) * 3; g.y += GU.y * 2; } if (g.length() > 45) g.setLength(45); this.hero.step(this.t, this.wind, g); } }
   }
 }

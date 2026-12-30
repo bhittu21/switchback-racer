@@ -10,6 +10,7 @@ export function gradeLUT(weather, map) {
   for (let b = 0; b < N; b++) for (let g = 0; g < N; g++) for (let r = 0; r < N; r++) { let c = [r, g, b].map(v => v / (N - 1)); const l0 = c[0] * .3 + c[1] * .59 + c[2] * .11, t = ss(.10, .75, l0); c = c.map((v, i) => v * (G.sh[i] * (1 - t) + G.hi[i] * t) * (em ? [1.03, 1, .96][i] : 1)); const l = c[0] * .3 + c[1] * .59 + c[2] * .11, sp = Math.max(...c) - Math.min(...c), sat = G.sat * (1 - .22 * ss(.55, .95, sp)); c = c.map(v => { v = l + (v - l) * sat; v = .44 + (v - .44) * G.con; v = v < .06 ? .06 * Math.exp((v - .06) / .06) : v; v = v > .86 ? .86 + .14 * (1 - Math.exp(-(v - .86) / .14)) : v; return G.lift + v * (1 - G.lift); }); for (const v of c) o[q++] = Math.min(255, Math.max(0, Math.round(v * 255))); o[q++] = 255; }
   const t = new THREE.Data3DTexture(o, N, N, N); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; return t;
 }
+export const SUN = { vis: 1 }; // how much of the sun the camera can see (0..1), set by js/ray.js
 const VS = 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}';
 export class Post {
   constructor(r, tier, q = {}) {
@@ -60,6 +61,7 @@ export class Post {
     u.t.value = src;
     if (this.ao) { const A = this.aoM.uniforms, e = cam.projectionMatrix.elements, w = this.w >> 1, h = this.h >> 1; A.z.value = this.rt.depthTexture; A.ip.value.copy(cam.projectionMatrixInverse); A.pr.value.set(e[0], e[5]); A.px.value.set(1 / w, 1 / h); this.pass(this.aoM, this.ao[0]); this.aoB.uniforms.t.value = this.ao[0].texture; this.aoB.uniforms.px.value.set(1 / w, 1 / h); this.pass(this.aoB, this.ao[1]); u.aoT.value = this.ao[1].texture; }
     if (this.sunV) { const s = this._s ??= new THREE.Vector4(); s.set(this.sunV.x, this.sunV.y, this.sunV.z, 0).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix); const x = s.x / s.w * .5 + .5, y = s.y / s.w * .5 + .5, k = s.w > 0 ? Math.max(0, 1 - Math.max(Math.abs(x - .5) - .5, Math.abs(y - .5) - .5, 0) * 1.6) : 0; u.sun.value.set(x, y, k * this.sunK); }
+    if (this.sunV) u.sun.value.z *= SUN.vis;
     if (this.a) { const [A, B, C, D] = this.a, b = this.blur.uniforms; this.bright.uniforms.t.value = src; this.bright.uniforms.px.value.set(1.2 / this.w, 1.2 / this.h); this.pass(this.bright, A); const bl = (s, t, x, y) => { b.t.value = s.texture; b.d.value.set(x / t.width, y / t.height); this.pass(this.blur, t); }; bl(A, B, 1, 0); bl(B, A, 0, 1); bl(A, C, 1, 0); bl(C, D, 0, 1); bl(D, C, 1.8, 0); bl(C, D, 0, 1.8); u.b1.value = A.texture; u.b2.value = D.texture; }
     this.pass(this.comp, null);
   }

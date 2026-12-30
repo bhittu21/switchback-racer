@@ -62,7 +62,6 @@ export class CarModel {
     this.roll = 0; run(ON.car, this, { id: spec.id, lod, own, physical, paint: P, tier });
   }
   setPaint(i) { const p = PAINTS[i] || PAINTS[0]; this.mats[0].color.setHex(p.c); this.mats[0].metalness = Math.max(p.m, .55); }
-  env(t) { for (const m of this.mats) if (m.isMeshStandardMaterial && m.envMap !== t) { m.envMap = t; m.needsUpdate = !m._e; m._e = 1; } }
   light(sun, amb, glow, col, night, brake) { this.u.uCar.value.set(sun, amb, 0, 0); this.u.uGlow.value.setRGB(col[0] * glow, col[1] * glow, col[2] * glow); this.lampM.color.setRGB(brake ? 9 : night ? 2.6 : .75, brake ? .35 : .035, brake ? .15 : .02); const h = night ? 7 : 1.25; this.headM.color.setRGB(h, h * 1.02, h * 1.06); }
   spin(v, dt, steer) { this.roll += v * dt / this.geo.sp.R; for (const w of this.wheels) { const { sx, f, sp } = w.userData; sp.rotation.x = this.roll * sx; w.rotation.y = (sx > 0 ? 0 : Math.PI) + (f > 0 ? clamp(steer, -1.2, 1.2) * .42 : 0); } }
   dispose() { this.mats.forEach(m => m.dispose()); this.g.removeFromParent(); }

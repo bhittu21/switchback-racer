@@ -6,6 +6,7 @@ import { carGeo, PAINTS, CarModel, TrafficMesh, CARS, TDIM, TMASS, HEAVY } from 
 import { FX, Pickups } from './fx.js';
 import { Body, Props, surface } from './phys.js';
 import { ON, run } from './plug.js';
+import { mirror } from './envmap.js';
 const V3 = THREE.Vector3, TAU = Math.PI * 2, HL = 2.25, HWD = .98, EDGE = 8.75;
 export const LANES = [-6.6, -2.2, 2.2, 6.6];
 const TRAF = { off: 0, light: 14, medium: 24, heavy: 40 };
@@ -200,6 +201,6 @@ export class Race {
     if (this.menu) return; const near = this.cars.filter(c => c !== e && !c.wreck).map(c => ({ c, r: Math.hypot(c.x - e.x, c.z - e.z) })).sort((a, b) => a.r - b.r).slice(0, 3).filter(a => a.r < 120); for (const [i, g] of this.others) if (!near.some(n => n.c.i === i)) { g.stop(); this.others.delete(i); } for (const { c, r } of near) { let g = this.others.get(c.i); if (!g) { g = s.engine(c.spec.snd, false); if (!g) continue; this.others.set(c.i, g); } const dx = c.x - e.x, dz = c.z - e.z, cl = (Math.sin(c.dir) * c.v - Math.sin(e.dir) * e.v) * dx / Math.max(r, 1) + (Math.cos(c.dir) * c.v - Math.cos(e.dir) * e.v) * dz / Math.max(r, 1), pan = (-dx * Math.cos(this.camYaw) + dz * Math.sin(this.camYaw)) / 18, u = (c.v / 95 * 5.2) % 1; g.set((g.E.lo + (g.E.hi - g.E.lo) * (.45 + u * .5)), 1, .55 / (1 + r * .09), pan, clamp(343 / (343 + cl), .75, 1.3), clamp(r / 160, 0, 1)); }
   }
   // reflections of the surroundings in the paint; every frame only one small side is redrawn
-  reflect(r, dt) { const w = this.world, t = this.q.tier; const e = this.my || this.order[0]; if (!e) return; const first = !w.probeTex || this.pf === undefined; this.pf = (this.pf || 0) + 1; if (!first && (t < 3 || this.pf % 3)) return; const T = first && w.probeTex ? false : first; this._pp ??= new V3(); this._pp.set(e.x, e.y + 1, e.z); w.probe(r, this._pp, T, v => { for (const c of this.cars) { if (!v) { c._v = c.model.g.visible; c.model.g.visible = false; } else c.model.g.visible = c._v; } }); if (w.probeTex) for (const c of this.cars) c.model.env(w.probeTex); if (this.ck && w.probeTex) this.ck.scene.environment = w.probeTex; }
+  reflect(r, dt) { mirror(this, r, dt); }
   dispose() { run(ON.end, this); this.ck?.dispose(); this.ghost?.m?.dispose(); this.eng?.stop(); this.others?.forEach(g => g.stop()); this.sound?.c && this.sound.drive({}); this.cars.forEach(c => c.model.dispose()); }
 }

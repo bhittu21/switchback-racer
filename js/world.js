@@ -108,6 +108,7 @@ export class World {
     s.add(this.hemi = new THREE.HemisphereLight(new THREE.Color(...w.sky), new THREE.Color(...w.gnd), w.hi * 1.0));
     this.sky(); progress(.7);
     this.terrain(near, far, j); this.road(); progress(.82); this.structures(); this.nature(); this.grass(); this.flags = new Flags(this, lit); this.precip(); progress(.95);
+    this.base = s.children.length;
   }
   height(x, z) {
     const u = clamp((x + HALF) / CELL, 0, N - 1.01), v = clamp((z + HALF) / CELL, 0, N - 1.01), i = u | 0, j = v | 0, a = u - i, b = v - j, h = this.H, k = j * N + i;
@@ -428,11 +429,11 @@ export class World {
     if (this.grassM) { const L = cam.getWorldDirection(this._gd ??= new V3()), B = [0, 64, 88, 116][this.q.tier]; this.gc.value.set(c.x + L.x * B * .30, 0, c.z + L.z * B * .30); this.grassM.visible = tunnel < .9; }
     if (this.pm) { this.pm.uniforms.uC.value.copy(c); this.pm.uniforms.uV.value.copy(camVel); this.pm.uniforms.uA.value = 1 - tunnel; }
   }
-  // What the cars mirror: six small pictures of the real surroundings, refreshed one side at a time
-  probe(r, p, all, hide) {
-    const n = this.q.tier > 2 ? 128 : 64; if (!this.pb) { this.pb = new THREE.WebGLCubeRenderTarget(n, { type: THREE.HalfFloatType, generateMipmaps: false }); this.pc = new THREE.CubeCamera(.6, 6000, this.pb); this.pc.coordinateSystem = r.coordinateSystem; this.pc.updateCoordinateSystem(); this.pg = new THREE.PMREMGenerator(r); this.pi = 0; }
+  // What the cars mirror: six small pictures of the real surroundings, refreshed one side at a time. With done(cube) the finished six sides go there (the lower one is skipped) instead of into three's blurred map.
+  probe(r, p, all, hide, done) {
+    const n = this.q.tier > 1 ? 128 : 64; if (!this.pb) { this.pb = new THREE.WebGLCubeRenderTarget(n, { type: THREE.HalfFloatType, generateMipmaps: false }); this.pc = new THREE.CubeCamera(.6, 6000, this.pb); this.pc.coordinateSystem = r.coordinateSystem; this.pc.updateCoordinateSystem(); this.pg = new THREE.PMREMGenerator(r); this.pi = 0; }
     this.pc.position.copy(p); this.pc.updateMatrixWorld(true); const sh = r.shadowMap.autoUpdate, t = r.getRenderTarget(); r.shadowMap.autoUpdate = false; hide?.(false); const s0 = this.pm?.visible;
-    for (let k = all ? 6 : 1; k--;) { const c = this.pc.children[this.pi]; const back = this.cull(c, 300); r.setRenderTarget(this.pb, this.pi); r.render(this.scene, c); back(); this.pi = (this.pi + 1) % 6; if (this.pi === 0) { this.pe = this.pg.fromCubemap(this.pb.texture, this.pe || null); this.probeTex = this.pe.texture; } }
+    for (let k = all ? 6 : 1; k--;) { if (done && this.pi === 3) { this.pi = 4; if (all) continue; } const c = this.pc.children[this.pi]; const back = this.cull(c, 300); r.setRenderTarget(this.pb, this.pi); r.render(this.scene, c); back(); this.pi = (this.pi + 1) % 6; if (this.pi === 0 && done) done(this.pb.texture); else if (this.pi === 0) { this.pe = this.pg.fromCubemap(this.pb.texture, this.pe || null); this.probeTex = this.pe.texture; } }
     hide?.(true); r.setRenderTarget(t); r.shadowMap.autoUpdate = sh;
   }
   // visibility for a second small view (mirror); returns a function that restores the main one

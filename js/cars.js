@@ -3,6 +3,7 @@
 import { THREE, clamp } from './core.js';
 import { U, lit } from './world.js';
 import { gltf, flat } from './models.js';
+import { ON, run } from './plug.js';
 // Every car drives exactly the same; pick the one you like the look and sound of.
 const EVEN = { top: 350, acc: .95, grip: 1, nit: .88 };
 export const CARS = [
@@ -21,7 +22,7 @@ const EXH = { kestrel: [[.56, .22]], monsoon: [[.30, .42]], aurex: [[.62, .27]],
 const PART = ['paint', 'trim', 'glass', 'lampR', 'lampF', 'wheel', 'cal'], bank = new Map();
 // Load every car once; later races reuse the same geometry.
 export async function loadCars(ids = CARS.map(c => c.id), progress) {
-  let n = 0; await Promise.all(ids.map(async id => { if (!bank.has(id)) { const g = await gltf(`assets/m/${id}.glb`), x = g.scene.userData, L = [{}, {}]; g.scene.traverse(o => { if (!o.isMesh) return; const l = +o.name.slice(-1), k = o.name.slice(0, -1); if (!PART.includes(k)) return; const q = flat(o); q.setAttribute('aMR', q.attributes.uv); q.deleteAttribute('uv'); L[l][k] = q; }); bank.set(id, { L, sp: { L: x.z1 - x.z0, R: x.R, Rf: x.Rf, fz: x.fz, rz: x.rz, x: x.x, z0: x.z0, h: x.h, ex: EXH[id] || [] } }); } progress?.(++n / ids.length); }));
+  let n = 0; await Promise.all(ids.map(async id => { if (!bank.has(id)) { const g = await gltf(`assets/m/${id}.glb`), x = g.scene.userData, L = [{}, {}]; g.scene.traverse(o => { if (!o.isMesh) return; const l = +o.name.slice(-1), k = o.name.slice(0, -1); if (!PART.includes(k)) return; const q = flat(o); q.setAttribute('aMR', q.attributes.uv); q.deleteAttribute('uv'); L[l][k] = q; }); const G = { L, sp: { L: x.z1 - x.z0, R: x.R, Rf: x.Rf, fz: x.fz, rz: x.rz, x: x.x, z0: x.z0, h: x.h, ex: EXH[id] || [] } }; run(ON.geo, id, G.L, G.sp); bank.set(id, G); } progress?.(++n / ids.length); }));
 }
 export const carGeo = id => bank.get(id);
 // per-car light state: baked sun, tunnel, lamp colour, wreck flicker
@@ -43,11 +44,12 @@ function carPatch(mat, u, { mr = false, glass = false, key }) {
       clearcoatSpecularDirect*=uCar.x;clearcoatSpecularIndirect*=smoothstep(.05,.8,cao)*uCar.y*mix(.45,1.,smoothstep(.15,.6,up));
       #endif
       {vec3 n=normalize(vWn);reflectedLight.indirectDiffuse+=diffuseColor.rgb*uGlow*pow(max(n.y,0.),2.);reflectedLight.indirectSpecular+=uGlow*(.75*pow(max(n.y,0.),6.)+.05);reflectedLight.indirectDiffuse+=uFlash*diffuseColor.rgb;}`);
+    run(ON.shade, sh, key, mat, u);
   }; mat.customProgramCacheKey = () => key + mr + glass + U._k; return mat;
 }
 
 export class CarModel {
-  constructor(id, paintIx, { lod = 0, physical = false } = {}) {
+  constructor(id, paintIx, { lod = 0, physical = false, own = false, tier = 1 } = {}) {
     const spec = this.spec = CARS.find(c => c.id === id) || CARS[0], G = bank.get(spec.id), g = G.L[lod], P = PAINTS[paintIx] || PAINTS[0]; this.geo = { sp: G.sp }; const sp = G.sp;
     const u = this.u = { uCar: { value: new THREE.Vector4(1, 1, 0, 0) }, uGlow: { value: new THREE.Color(0, 0, 0) }, uEm: { value: 1 } }; this.g = new THREE.Group(); this.body = new THREE.Group(); this.g.add(this.body);
     const pp = { color: P.c, vertexColors: true, metalness: Math.max(P.m, .55), roughness: physical ? .30 : .20, envMapIntensity: 1.55 };
@@ -57,7 +59,7 @@ export class CarModel {
     const lr = this.lampM = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, .08, .03) }), lf = this.headM = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 1.25, 1.3) }), wm = carPatch(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), u, { key: 'trim', mr: true }); this.mats = [paint, trim, glass, lr, lf, wm];
     for (const [k, m] of [['paint', paint], ['trim', trim], ['glass', glass], ['lampR', lr], ['lampF', lf]]) { if (!g[k]) continue; const x = new THREE.Mesh(g[k], m); x.castShadow = k === 'paint' || k === 'trim'; x.receiveShadow = m !== lr && m !== lf; if (k === 'glass') x.renderOrder = 7; this.body.add(x); }
     this.wheels = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, f]) => { const w = new THREE.Group(), s = new THREE.Group(), R = f > 0 ? sp.Rf : sp.R, a = new THREE.Mesh(g.wheel, wm); a.castShadow = true; s.add(a); s.scale.setScalar(R / sp.R); w.add(s); if (g.cal) { const c = new THREE.Mesh(g.cal, wm); c.scale.setScalar(R / sp.R); w.add(c); } w.position.set(sx * sp.x, R, f > 0 ? sp.fz : sp.rz); w.userData = { sx, f, sp: s }; w.rotation.y = sx > 0 ? 0 : Math.PI; this.g.add(w); return w; });
-    this.roll = 0;
+    this.roll = 0; run(ON.car, this, { id: spec.id, lod, own, physical, paint: P, tier });
   }
   setPaint(i) { const p = PAINTS[i] || PAINTS[0]; this.mats[0].color.setHex(p.c); this.mats[0].metalness = Math.max(p.m, .55); }
   env(t) { for (const m of this.mats) if (m.isMeshStandardMaterial && m.envMap !== t) { m.envMap = t; m.needsUpdate = !m._e; m._e = 1; } }

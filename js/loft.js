@@ -125,7 +125,7 @@ function ducktail(P, S, { y, ue, sec, paint = true, mat = BLK }) {
   const us = range(-ue, ue, P.hi ? 24 : 4); loft(paint ? P.paint : P.trim, us.map(u => { const k = 1 - step(.8, 1, abs(u) / ue) * .8, Y = y(abs(u)); return sec.map(([h, v]) => S.hz(u, Y, h > 0 ? h * k : h, Y + (v > 0 ? v * k : v))); }), { crease: .7, ...(paint ? { col: WHITE, mr: [.3, 1] } : mat), ao: (p, n) => n[1] < -.3 ? .55 : 1 });
 }
 // Number plate holder, no text: a pale plate in a dark tray
-const plate = (P, S, y, w = .17, h = .045) => { recess(P, S, { yT: () => y + h + .02, yB: () => y - h - .02, ua: 0, ub: w + .025, n: 8, deep: .02 }); const o = P.trim, z = S.pt(0, y, -.012)[2], n = S.nor(0, y), s = n[1] / (abs(n[2]) || 1); loft(o, [[-w, 0], [-w + .006, -.004], [w - .006, -.004], [w, 0]].map(([x, d]) => [[x, y - h, z + d + s * h], [x, y + h, z + d - s * h]]), { closed: false, out: () => [0, 0, -1], col: [.55, .55, .52], mr: [.45, 0], ao: .85 }); };
+const plate = (P, S, y, w = .17, h = .045) => { recess(P, S, { yT: () => y + h + .02, yB: () => y - h - .02, ua: 0, ub: w + .025, n: 8, deep: .02 }); P.plate = [y, w * 2, h * 2]; }; // only the recess: the number plate itself is a decal (decals.js)
 
 // A smooth skin-coloured patch over a marking we do not want (also cuts the marking away)
 const patch = (P, S, ua, ub, ya, yb) => { P.cuts.push((u, y, d) => max(ua + .004 - u, u - ub + .004, ya + .004 - y, y - yb + .004, d - .05)); loft(P.paint, range(0, 1, P.hi ? 4 : 1).map(t => range(ua, ub, P.hi ? 6 : 2).map(u => S.pt(u, mix(ya, yb, t), .001))), { closed: false, out: () => [0, 0, S.dir], col: WHITE, mr: [.3, 1] }); };
@@ -183,12 +183,12 @@ const sideOf = g => {
 };
 ON.geo.push((id, L, sp) => {
   const t0 = performance.now(), cnt = g => (g?.index?.count || 0) / 3, was = L.map(G => cnt(G.paint) + cnt(G.trim) + cnt(G.lampR));
-  if (id === 'seraph') { sp.x *= 1.12; for (const G of L) for (const k in G) if (k !== 'wheel' && k !== 'cal') { const g = G[k], p = g.attributes.position.array, n = g.attributes.normal.array; for (let i = 0; i < p.length; i += 3) { p[i] *= 1.12; const u = unit([n[i] / 1.12, n[i + 1], n[i + 2]]); n[i] = u[0]; n[i + 1] = u[1]; n[i + 2] = u[2]; } g.boundingBox = g.boundingSphere = null; } } // the narrowest body: 1.66 m made it look thin
+  if (id === 'seraph') { sp.x *= 1.12; for (const G of L) for (const k of ['paint', 'trim', 'glass', 'lampR', 'lampF']) if (G[k]) { const g = G[k], p = g.attributes.position.array, n = g.attributes.normal.array; for (let i = 0; i < p.length; i += 3) { p[i] *= 1.12; const u = unit([n[i] / 1.12, n[i + 1], n[i + 2]]); n[i] = u[0]; n[i + 1] = u[1]; n[i + 2] = u[2]; } g.boundingBox = g.boundingSphere = null; } } // the narrowest body: 1.66 m made it look thin
   if (id === 'tempest') for (const G of L) { drop(G.trim, .5, .85, 1.06, 1.2, -.95, -.6); drop(G.trim, -.85, -.5, 1.06, 1.2, -.95, -.6); drop(G.trim, .02, .36, .75, .80, 2.0, 2.3); }
   if (id === 'monsoon') for (const G of L) drop(G.trim, -.05, .05, .29, .40, 1.6, 2.4);
   const make = SPEC[id]; if (!make) return; const skin = [L[0].paint, L[0].trim, L[0].lampR], R = new Shell(skin, sp.rz, -1, sp.rz - sp.z0), F = SPLIT.has(id) ? new Shell(skin, sp.fz, 1, sp.z0 + sp.L - sp.fz) : null, side = sideOf(skin);
   let T1 = 0; const tS = performance.now() - t0;
-  for (const l of [0, 1]) { const G = L[l]; if (!G?.paint) continue; let T0 = performance.now(); const P = { hi: l === 0, paint: bag(), trim: bag(), lampR: bag(), lampF: bag(), cuts: [] }; make(P, R, F, side, sp); underbody(P, sp, .12, sp.z0 + .3, sp.z0 + sp.L - .35);
+  for (const l of [0, 1]) { const G = L[l]; if (!G?.paint) continue; let T0 = performance.now(); const P = { hi: l === 0, paint: bag(), trim: bag(), lampR: bag(), lampF: bag(), cuts: [] }; make(P, R, F, side, sp); if (P.plate) sp.plate = P.plate; underbody(P, sp, .12, sp.z0 + .3, sp.z0 + sp.L - .35);
     T1 += performance.now() - T0; T0 = performance.now(); const cut = P.cuts.length ? (x, y, z) => { if (y > 1.05) return y - .9; const q = R.uv(x, y, z); if (!q) return 9; let f = 9; for (const c of P.cuts) f = min(f, c(q[0], q[1], q[2], x, z)); return f; } : null, zone = z => z < sp.rz - .1; if (l === 0) stat[id] = {}; for (const k of ['paint', 'trim', 'lampR', 'lampF']) { const b = P[k], c = k === 'lampF' || !G[k] ? null : cut; stat[id][k + l] = b.i.length / 3; if (c || b.i.length) G[k] = edit(G[k], c, b, zone, l ? .11 : .06); } }
   L.forEach((G, i) => { stat[id]['more' + i] = cnt(G.paint) + cnt(G.trim) + cnt(G.lampR) - was[i]; }); stat[id].t = [tS, T1].map(Math.round); stat[id].ms = Math.round(performance.now() - t0);
 });

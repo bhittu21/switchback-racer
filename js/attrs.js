@@ -42,7 +42,7 @@ export function refine(g, max = .17, room = 6000) {
 // ---- one part ----------------------------------------------------------------------------------------------------
 // kind: name of the part (paint, trim, glass, lampR, lampF, wheel, cal). Safe to call again, on any mix of array types, and on merged geometry.
 export function ensure(g, kind = 'paint', sp) {
-  if (!g?.attributes?.position || g.attributes.aX) return g; const P = g.attributes.position, Nn = g.attributes.normal, K = g.attributes.color, n = P.count, o = new Uint8Array(n * 4), wheel = kind === 'wheel' || kind === 'cal', B = v => clamp(v * 255 + .5, 0, 255) | 0;
+  if (!g?.attributes?.position || g.attributes.aX) return g; const P = g.attributes.position, Nn = g.attributes.normal, K = g.attributes.color, n = P.count, o = new Uint8Array(n * 4), wheel = /^(wheel|cal)/.test(kind), B = v => clamp(v * 255 + .5, 0, 255) | 0;
   if (wheel || !sp) { for (let i = 0; i < n; i++) { o[i * 4 + 1] = wheel ? 140 : 0; o[i * 4 + 2] = wheel ? 255 : 0; o[i * 4 + 3] = wheel ? 0 : 255; } }
   else {
     const plain = P.array instanceof Float32Array && !P.isInterleavedBufferAttribute, cr = kind === 'paint' && plain ? creases(g) : null, z0 = sp.z0, wh = [[sp.fz, sp.Rf], [sp.rz, sp.R]], occ = K && K.itemSize === 4;

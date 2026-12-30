@@ -80,8 +80,8 @@ function tail(parts, x, y) {
     }
   } return z;
 }
-ON.geo.push((id, L) => {
-  const c = LIV[id]; if (!c) return; const [y, w, h] = c.plate; plates.set(id, L.map(l => {
+ON.geo.push((id, L, sp) => {
+  const c = LIV[id]; if (!c) return; const [y, w, h] = sp.plate || c.plate; plates.set(id, L.map(l => {
     const G = [l.paint, l.trim].filter(Boolean), row = e => { let m = null; for (const x of [0, .23, .46, -.46]) { const z = tail(G, x * w, y + e * h); if (z !== null && (m === null || z < m)) m = z; } return m; }; let a = row(.46), b = row(-.46), m = row(0); a ??= m ?? b ?? -2.2; b ??= m ?? a; m ??= (a + b) / 2;
     const tilt = clamp((a - b) / (h * .92), -.7, .7), mid = Math.min((a + b) / 2, m) - .007, g = new THREE.PlaneGeometry(w, h).rotateY(Math.PI).rotateX(Math.atan(tilt)).translate(0, y, mid); g.userData.ar = w / h; return g;
   }));

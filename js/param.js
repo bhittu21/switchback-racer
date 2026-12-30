@@ -101,7 +101,7 @@ const FIT = {
   kestrel: { w: [.275, .325], side: .088, out: [1.125, 1.140], lock: .36, up: .32, mid: .55 },
   monsoon: { w: [.265, .335], side: .080, out: [1.000, 1.100], lock: .36, up: .33, mid: .45 },
   aurex: { w: [.275, .300], side: .080, out: [1.070, 1.078], lock: .36, up: .33, mid: .6 },
-  seraph: { w: [.265, .300], side: .090, out: [.842, .850], lock: .36, up: .33, mid: .6 },
+  seraph: { w: [.265, .300], side: .090, out: [.943, .952], lock: .36, up: .33, mid: .6 },
   banshee: { w: [.285, .325], side: .098, out: [1.000, .930], lock: .36, up: .32, mid: .5 },
   tempest: { w: [.290, .335], side: .100, out: [1.082, 1.092], lock: .36, up: .36, mid: .55 }
 };
@@ -124,6 +124,7 @@ ON.geo.push((id, L, sp) => {
   for (const l of L) for (const k of ['paint', 'trim']) clearHub(id, sp, l[k]);
   for (const l of L) for (const k of ['paint', 'trim', 'glass', 'lampR', 'lampF']) if (l[k]) { const a = l[k].attributes.position; tuck(id, sp, a.array); a.needsUpdate = true; }
   sp.ex = sp.ex.map(([x, y]) => { const p = [x, y, sp.z0]; tuck(id, sp, p); return [x, p[1]]; });
+  if (sp.plate) { const p = [0, sp.plate[0], sp.z0]; tuck(id, sp, p); sp.plate[0] = p[1]; } // the recess moved with the bumper
   sp.wx = [f.out[0] - f.w[0] / 2, f.out[1] - f.w[1] / 2]; sp.x = sp.wx[1]; sp.tw = f.w;
   for (const [l, far] of [[L[0], 0], [L[1], 1]]) { l.wheel = wheel(one(id, id, 0, sp), far); l.wheelF = wheel(one(id, id, 1, sp), far); }
   L[0].cal = caliper(one(id, id, 0, sp)); L[0].calF = caliper(one(id, id, 1, sp)); delete L[1].cal; L[1].alt = {}; L[1].sp = sp;

@@ -2,6 +2,7 @@
 // Wheel space: the wheel turns around x, +x faces out of the car, y up; metres. Vertex data like the car models (colour + occlusion alpha, aMR)
 // and aSp = (sideways move, turn, weight, tone): where a spoke vertex goes when the wheel spins fast (see the ON.shade part).
 import { THREE, clamp, sstep } from './core.js';
+import { ensure } from './attrs.js';
 import { ON } from './plug.js';
 import { carGeo } from './cars.js';
 const TAU = Math.PI * 2, mix = (a, b, t) => a + (b - a) * t, lum = c => c[0] * .3 + c[1] * .6 + c[2] * .1;
@@ -152,7 +153,7 @@ ON.shade.push((sh, key, mat, u) => {
 // Rivals get one of three rims by their place on the grid (same tyres, so everything still fits)
 ON.race.push(race => {
   const ids = Object.keys(RIM); for (const e of race.cars) {
-    const id = e.spec.id, v = e.bot && !e.own ? e.i % 3 : 0; if (!v || !FIT[id]) continue; const l = carGeo(id).L[1], st = ids[(ids.indexOf(id) + v * 2) % ids.length], G = l.alt[v] ??= [1, 0].map(F => wheel(one(id, st, F, l.sp), 1));
+    const id = e.spec.id, v = e.bot && !e.own ? e.i % 3 : 0; if (!v || !FIT[id]) continue; const l = carGeo(id).L[1], st = ids[(ids.indexOf(id) + v * 2) % ids.length], G = l.alt[v] ??= [1, 0].map(F => ensure(wheel(one(id, st, F, l.sp), 1), 'wheel', l.sp));
     if (!e.model.pitch) continue; e.model.pitch = TAU / RIM[st].spokes; e.model.wheels.forEach(w => { w.userData.sp.children[0].geometry = G[w.userData.f > 0 ? 0 : 1]; });
   }
 });

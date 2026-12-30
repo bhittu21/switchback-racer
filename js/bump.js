@@ -42,10 +42,10 @@ export const road = (w, tier) => ({
     float am=(1.-.55*bTk)*(1.-.7*gPaint)*(1.-.75*max(tar,edge))*dry;
     bG=((bf.rg*2.-1.)*${tier > 1 ? '.32' : '.40'}+(bc.rg*2.-1.)*.12)*am${w.snow ? '*(1.+.2*cover)' : ''}+gm*dry+vec2(0.,rb*cos(s*20.944)*.45);
     vec2 e=(dFdx(vFogP).xz*dY.y-dFdy(vFogP).xz*dX.y)/dt;bE=e/max(length(e),1e-4);
-    bRo=.10-.24*bTk*(1.-cover)-.24*max(tar,edge)*(1.-cover)+.10*crk;
+    bRo=.10-${w.wet > .2 ? '.24' : '.07'}*bTk*(1.-cover)-${w.wet > .2 ? '.24' : '.06'}*max(tar,edge)*(1.-cover)+.10*crk;
     float cz=fract(s/11.)*11.-7.7;vec2 cw=max(vec2(length(vec2(dX.x,dY.x)),length(vec2(dX.y,dY.y)))*.6,.006);float cat=smoothstep(.05+cw.x,.05-cw.x,abs(ad-4.4))*smoothstep(.05+cw.y,.05-cw.y,abs(cz))*min(1.,.05/cw.x)*min(1.,.08/cw.y)*(1.-cover);c=mix(c,vec3(.85,.84,.78),cat*.8);gAdd+=cat*headL(vW)*9.;
     float lz=(.5-fract(s/16.))*16.;gAdd*=1.+vT*clamp(-bG.y*lz/4.5,-.6,1.1);diffuseColor.rgb=c;}`,
-  rough: `roughnessFactor=clamp(roughnessFactor+bRo*(1.-gPud)${w.wet > .9 ? '*.35' : ''},.05,1.);`,
+  rough: `roughnessFactor=clamp(roughnessFactor+bRo*(1.-gPud)${w.wet > .9 ? '*.35' : ''},${w.wet > .2 || w.snow ? '.05' : '.58'},1.);`,
   normal: `{vec2 g=bE*bG.x+vec2(-bE.y,bE.x)*bG.y;${w.rain ? `vec2 wr=texture2D(uBt,vW.xz/3.1+uTime*vec2(.11,.07)).rg-texture2D(uBt,vW.zx/4.3-uTime*vec2(.05,.09)).gr;g+=wr*.10*gPud*(1.-vT)/(1.+length(vFogP)*.06);` : ''}normal=normalize(normal-(viewMatrix*vec4(g.x,0.,g.y,0.)).xyz);}`,
   // headlights lie flat on the road, so every stone and seam catches them
   end: `if(uHeadI>0.){vec2 l=uHeadP.xz-vW.xz;float q=length(l);vec2 g=bE*bG.x+vec2(-bE.y,bE.x)*bG.y;reflectedLight.indirectDiffuse+=diffuseColor.rgb*headL(vW)*clamp(-dot(g,l)/max(q,.1)*min(q/.7,5.),-.75,1.3);}`
@@ -71,25 +71,25 @@ export const rock = S => `if(cd<260.){vec2 rx=dFdx(ur)/${S},ry=dFdy(ur)/${S};vec
 export const rockN = `{vec3 tg=mix(vec3(1.,0.,0.),vec3(0.,0.,1.),step(.5,bx));nw=normalize(nw*mix(vec3(1.25,1.,1.25),vec3(1.),gFl)+tg*gBr.x+vec3(0.,gBr.y,0.));}`;
 
 // ---- cars ------------------------------------------------------------------
-const TYRE = .86; // roughness that marks tyre rubber in the car files
-ON.geo.push((id, L, sp) => { // half width of the tyre, for the tread pattern
-  const g = L[0].wheel; if (!g) return; const p = g.attributes.position, m = g.attributes.aMR; let w = 0; for (let i = 0; i < p.count; i++) if (Math.abs(m.getX(i) - TYRE) < .004) w = Math.max(w, Math.abs(p.getX(i))); sp.bw = w || .15;
-});
+const TREAD = .92, SIDE = .72; // roughness that marks tyre rubber (see param.js)
+Promise.resolve().then(() => ON.geo.push((id, L, sp) => { // (after the wheels are made) half width of the tyre, for the tread pattern
+  const g = L[0].wheel; if (!g) return; const p = g.attributes.position, m = g.attributes.aMR; let w = 0; for (let i = 0; i < p.count; i++) if (Math.abs(m.getX(i) - TREAD) < .004) w = Math.max(w, Math.abs(p.getX(i))); sp.bw = w || .15;
+}));
 ON.car.push((m) => { const sp = m.geo.sp; m.bmW = m.mats[5].userData.bw = new THREE.Vector4(1, sp.R, sp.bw || .15, 1); });
 ON.carFrame.push((race, e) => { if (e.model?.bmW) e.model.bmW.w = Math.max(0, 1 - Math.abs(e.v || 0) / 14); }); // wheel lettering blurs away as it spins
 const FLAT = new THREE.Vector4(0, 1, 1, 1);
 const PARS = `varying vec3 vBp;varying vec3 vBn;uniform sampler2D uBt;uniform vec4 uBw;vec3 bmG=vec3(0.);float bmF=0.;
 float bmH(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-vec3 bmN(vec3 N,vec3 G,float fd){vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),a=cross(sy,N),b=cross(N,sx);float dt=dot(sx,a)*fd;vec3 g=sign(dt)*(dot(G,dFdx(vBp))*a+dot(G,dFdy(vBp))*b);return normalize(abs(dt)*N-g);}`;
+vec3 bmN(vec3 N,vec3 G,float fd){vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),a=cross(sy,N),b=cross(N,sx);float dt=dot(sx,a)*fd;vec3 g=sign(dt)*(dot(G,dFdx(vBp))*a+dot(G,dFdy(vBp))*b);vec3 r=abs(dt)*N-g;float l=dot(r,r);return l>1e-16?r/sqrt(l):N;}`;
 // flat coordinates on the side of the car that faces most this way
 const FACE = `vec3 ba=abs(vBn);bool by=ba.y>.62,bx_=!by&&ba.x>ba.z;vec2 bu=by?vBp.xz:bx_?vBp.zy:vBp.xy;float bf=length(fwidth(vBp));`;
 const PAINT = `{${FACE}if(bf<.012){vec2 g=(textureGrad(uBt,bu/.42,by?dFdx(vBp.xz)/.42:bx_?dFdx(vBp.zy)/.42:dFdx(vBp.xy)/.42,by?dFdy(vBp.xz)/.42:bx_?dFdy(vBp.zy)/.42:dFdy(vBp.xy)/.42).rg*2.-1.)*.014*smoothstep(.012,.004,bf);bmG=by?vec3(g.x,0.,g.y):bx_?vec3(0.,g.y,g.x):vec3(g,0.);
   bmF=(bmH(floor(bu*340.))-.5)*2.*smoothstep(.0032,.0011,bf);}}`;
 const TRIM = `{${FACE}float dk=smoothstep(.07,.035,max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)));
-  if(uBw.x>.5){if(abs(vMR.x-${TYRE})<.006){float r=length(vBp.yz),th=atan(vBp.y,vBp.z),al=th*uBw.y;vec2 rd=vBp.yz/max(r,.01);
+  if(uBw.x>.5){if(abs(vMR.x-${TREAD})<.006||abs(vMR.x-${SIDE})<.006){float r=length(vBp.yz),th=atan(vBp.y,vBp.z),al=th*uBw.y;vec2 rd=vBp.yz/max(r,.01);
       if(ba.x<.55){float x=vBp.x/uBw.z,ax=abs(x),k=smoothstep(.030,.008,bf);float g1=(ax-.18)/.05,g2=(ax-.58)/.05;float gr=max(exp(-g1*g1),exp(-g2*g2));float ph=(al+ax*.055)*18.;float sq=abs(fract(ph)-.5)*2.;float sp=smoothstep(.72,.9,sq)*step(.24,ax)*k*uBw.w;
-        diffuseColor.rgb=mix(diffuseColor.rgb*1.7,vec3(.002),max(gr*smoothstep(.05,.02,bf),sp));bmG=vec3(sign(x)*(g1*exp(-g1*g1)+g2*exp(-g2*g2))*-1.1*k,0.,0.);}
-      else{float q=(r/uBw.y-.70)/.30,k=smoothstep(.016,.005,bf);float rg=sin(q*46.)*smoothstep(.02,.08,q)*smoothstep(.34,.28,q)+cos((q-.90)*70.)*smoothstep(.80,.84,q);bmG=vec3(0.,rd)*rg*.40*k;diffuseColor.rgb*=1.25;
+        diffuseColor.rgb=mix(diffuseColor.rgb*1.15,vec3(.002),max(gr*smoothstep(.05,.02,bf),sp));bmG=vec3(sign(x)*(g1*exp(-g1*g1)+g2*exp(-g2*g2))*-1.1*k,0.,0.);}
+      else{float q=(r/uBw.y-.70)/.30,k=smoothstep(.016,.005,bf);float rg=sin(q*46.)*smoothstep(.02,.08,q)*smoothstep(.34,.28,q)+cos((q-.90)*70.)*smoothstep(.80,.84,q);bmG=vec3(0.,rd)*rg*.40*k;diffuseColor.rgb*=1.08;
         float seg=fract(th/6.2832*2.+.03);float ch=seg*44.;vec2 lc=vec2(fract(ch)*4.,(q-.44)/.26*5.);float on=step(ch,13.)*step(0.,lc.y)*step(lc.y,5.)*step(lc.x,3.);vec2 id=floor(lc);float bit=max(step(.42,bmH(id+floor(ch)*7.13)),step(id.x,.5));float lt=on*bit*uBw.w*smoothstep(.010,.004,bf);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.16),lt*.75);
         float rib=sin(th*150.)*smoothstep(.74,.78,q)*smoothstep(.98,.92,q);bmG+=vec3(0.,-rd.y,rd.x)*rib*.5*k*uBw.w;}}}
   else if(dk>.01&&vMR.y<.5){
@@ -105,6 +105,10 @@ ON.shade.push((sh, key, mat) => {
   f = before(f, 'normal_fragment_begin', paint ? PAINT : TRIM);
   f = after(f, 'normal_fragment_maps', paint ? (key === 'paintfalse' ? 'normal=bmN(normal,bmG,faceDirection);' : '') : 'if(dot(bmG,bmG)>1e-7)normal=bmN(normal,bmG,faceDirection);');
   if (key === 'painttrue') f = after(f, 'clearcoat_normal_fragment_maps', 'clearcoatNormal=bmN(clearcoatNormal,bmG*.8,faceDirection);');
+  // rubber never sparkles: edge smoothing stretches values across the thin tread grooves
+  if (!paint) { f = before(f, 'lights_fragment_begin', 'bool rub=uBw.x>.5&&vMR.x>.68;if(rub)material.diffuseColor=clamp(material.diffuseColor,vec3(0.),vec3(.075));'); f = after(f, 'lights_fragment_end', 'if(rub){reflectedLight.directSpecular=min(reflectedLight.directSpecular*.35,vec3(.05));reflectedLight.indirectSpecular=min(reflectedLight.indirectSpecular*.45,vec3(.035));}'); }
+  // last guard: a broken pixel must never light up
+  f = before(f, 'opaque_fragment', '{float s=dot(outgoingLight,vec3(1.));if(!(s<90.)||s<0.)outgoingLight=vec3(.02);' + (paint ? '' : 'if(rub)outgoingLight=min(outgoingLight,vec3(.16));') + '}');
   if (paint) f = before(f, 'lights_fragment_end', '{float g=1.+bmF*.30;reflectedLight.directSpecular*=g+max(bmF,0.)*.5;reflectedLight.indirectSpecular*=1.+bmF*.16;reflectedLight.directDiffuse*=1.+bmF*.12;}');
   sh.fragmentShader = f;
 });

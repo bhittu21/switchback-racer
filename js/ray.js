@@ -128,7 +128,7 @@ const roof = d => 3 + 5.1 * sqrt(max(0, 1 - (d / 10.35) ** 2)), arch = (T, s) =>
 let near = 1; // how far to pull in as well when the thing is tall
 function over(x, y, z, yaw, hl, hw, h) { const s = sin(yaw), c = cos(yaw), dx = P0.x - x, dz = P0.z - z, a = max(abs(dx * s + dz * c) - hl, 0), b = max(abs(dx * c - dz * s) - hw, 0); if (a > 4 || b > .8) return 0; const up = y + h + .38 - P0.y; if (up <= 0 || up >= 3) return 0; const k = (1 - sstep(.5, 4, a)) * (1 - sstep(.25, .8, b)); if (h > 1.6) near = min(near, 1 - .38 * k * sstep(.2, 1, up)); return up * k; }
 function climb(race, me) {
-  let l = 0; near = 1; for (const c of race.cars) if (c !== me && abs(c.x - P0.x) < 8 && abs(c.z - P0.z) < 8) l = max(l, c.wreck ? over(c.wreck.b.p.x, c.wreck.b.p.y - 1, c.wreck.b.p.z, c.yaw, 1.8, 1.8, 2) : over(c.x, c.y, c.z, c.yaw, 2.25, .98, 1.25));
+  let l = 0; near = 1; for (const c of race.cars) if (c !== me && !c.wreck && abs(c.x - P0.x) < 8 && abs(c.z - P0.z) < 8) l = max(l, over(c.x, c.y, c.z, c.yaw, 2.25, .98, 1.25));
   for (const q of race.tr) { if (q.off || q.hit && q.hit.t > 5) continue; const b = q.hit?.B.p, x = b ? b.x : q.x, z = b ? b.z : q.z; if (abs(x - P0.x) > 11 || abs(z - P0.z) > 11) continue; const D = TDIM[q.kind]; l = max(l, over(x, b ? b.y - D[2] / 2 : q.y, z, q.h, D[0] / 2, D[1] / 2, D[2])); } return l;
 }
 ON.cam.push((race, C, dt) => {
@@ -145,14 +145,18 @@ ON.cam.push((race, C, dt) => {
       const ds = race.ds(qs, e.s), rk = T.pos(qs, qd, o1).y, inT = arch(T, qs) || arch(T, e.s); let need = 0, hard = 0, fh = 1; const f0 = o1.f;
       for (let k = 1; k <= 5; k++) { const t = k / 5, s = e.s + ds * t, d = e.d + (qd - e.d) * t, x = A.x + (P0.x - A.x) * t, z = A.z + (P0.z - A.z) * t, y = A.y + (P0.y - A.y) * t, r = max(T.ramp(s, d), .75 * max(T.ramp(s, d - .9), T.ramp(s, d + .9)) * (k > 2 ? 1 : 0)); let gr = T.pos(s, d, o1).y; if (!inT) gr = max(gr, w.height(x, z)); need = max(need, (gr + r + (k === 5 ? .72 : .32) - y) / t); const n = (gr + T.ramp(s, d) + .28 - y) / t; if (n > 2.6) fh = min(fh, max(t - .2, .4)); else hard = max(hard, n); }
       if (e.wreck) { const r = hypot(P0.x - A.x, P0.z - A.z); if (r < 5) need = max(need, sqrt(25 - r * r) * .7); } // squeezed against the rail beside the wreck: look down on it
-      need = min(max(need, climb(race, e)), 3); fh = min(fh, near);
+      need = min(max(need, min(climb(race, e), e.wreck ? 2 : .7)), 3);
       if (race.cutNow || race.rcSnap !== race.camMode) { race.rcSnap = race.camMode; rc.f = fh; rc.l = need; }
       rc.f = damp(rc.f, fh, fh < rc.f ? 14 : 3, dt); rc.l = damp(rc.l, need, need > rc.l ? 13 : 3.2, dt); const f = rc.f, l = max(rc.l, hard);
       P0.y += l; let fx = f < 1 ? A.x + (P0.x - A.x) * f : P0.x, fz = f < 1 ? A.z + (P0.z - A.z) * f : P0.z, fy = A.y + (P0.y - A.y) * f + (1 - f) * 1.7;
       if (inT) fy = min(fy, rk + roof(abs(qd) + .4) - .45); else if (f0 === '3') fy = min(fy, rk + 6.0);
-      if (abs(fx - P.x) + abs(fz - P.z) + abs(fy - y0) > .002) { const ca = race.ca; D0.copy(ca).sub(P).normalize(); P.set(fx, fy, fz); D1.copy(ca).sub(P).normalize(); C.quaternion.premultiply(Qd.setFromUnitVectors(D0, D1)); }
+      if (abs(fx - P.x) + abs(fz - P.z) + abs(fy - y0) > .002) { const ca = race.rig && race.rig.key !== 'intro' ? race.rig.ca : race.ca; D0.copy(ca).sub(P).normalize(); P.set(fx, fy, fz); D1.copy(ca).sub(P).normalize(); C.quaternion.premultiply(Qd.setFromUnitVectors(D0, D1)); }
     }
   } else rc.f = 1, rc.l = 0;
+  // whatever moved the camera: slide the picture so that the car's tyres stay above the speedometer
+  if (race.rig && race._asp && !race.menu && !e.wreck && !race.wasTv && (race.rig.key === 'chase' || race.rig.key === 'far')) {
+    C.updateMatrixWorld(); const bk = Math.sign((P.x - e.x) * sin(e.yaw) + (P.z - e.z) * cos(e.yaw)) || -1; D0.set(e.x + sin(e.yaw) * 1.7 * bk, e.y, e.z + cos(e.yaw) * 1.7 * bk).project(C); const y = .5 - D0.y / 2, lim = race.rig.floor() + .012; if (D0.z < 1 && y > lim) race.view(C, 0, min((race.rig.vs || 0) + y - lim, .48));
+  }
   { const g = race.ghost?.m?.g; if (g?.visible) g.position.y += .027; } // the ghost car, onto the drawn road
   // sun: how much of it the camera sees over the mountains (fades the light shafts)
   const L = T.locate(P.x, P.z, e.s), st = T.at(L.s, o1), cov = race.menu ? 0 : abs(L.d) < 11 ? st.f === '3' ? .8 : clamp(st.tun * 1.4, 0, 1) : 0, v = sunRay(w, P.x, P.y, P.z) * (1 - cov); rc.v = rc.v === undefined || race.cutNow ? v : damp(rc.v, v, 7, dt); SUN.vis = rc.v;

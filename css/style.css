@@ -103,3 +103,6 @@ label{color:var(--mut);font-weight:600;font-size:16px}
 .short #count{font-size:104px;padding-bottom:3%}#hud:has(#count b) #pops{visibility:hidden}
 .touch.narrow #lesson p{font-size:14px}.touch.narrow #lesson h3{font-size:18px}.touch.narrow #lesson{padding:6px 10px}.touch.narrow #wrong{font-size:16px;padding:4px 10px}.touch.narrow .pop{font-size:18px}.touch.narrow .pop span{font-size:15px}
 .touch.short #steer{width:226px}.touch.short #gauge{width:140px;height:140px}.touch.short.slim #steer{width:190px}.touch.short.slim #gauge{width:132px;height:132px}.touch #map{width:106px;height:106px}
+.intro :is(#touch,#gauge,#board,#map,#clock){opacity:0}#touch,#gauge,#board,#map,#clock{transition:opacity .35s}.intro #touch{pointer-events:none}
+#clock{background:#0a0c0e73;padding:4px 12px 5px;border-radius:5px;top:calc(9px + var(--st))}.short #mid{top:calc(50px + var(--st))}
+.short.narrow #menu nav{width:44%}.short.narrow .big b{font-size:23px}.short.narrow .big span{font-size:13px;line-height:1.15;display:block}

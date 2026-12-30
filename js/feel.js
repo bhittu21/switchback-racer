@@ -26,7 +26,7 @@ export class Rig {
   beat(e, dt) { const k = Math.max(1, Math.ceil(Math.min(dt, .3) / .01)), h = Math.min(dt, .3) / k; for (let i = 0; i < k; i++) { spring(this, 'y', 'vy', 10.5, .5, h); spring(this, 'x', 'vx', 5.2, .68, h); spring(this, 'z', 'vz', 5.2, .68, h); } e.bump = clamp(this.y * .12, -.03, .03); }
   still() { this.x = this.y = this.z = this.vx = this.vy = this.vz = this.cw = this.fw = 0; this.ro = this.kr = this.krv = 0; }
   // start a glide from the last picture to the new one, measured around the car
-  glide(T) { this.b = { t: 0, T, a: Math.atan2(this.lc.x, this.lc.z), r: Math.hypot(this.lc.x, this.lc.z), y: this.lc.y, l: this.la.clone() }; }
+  glide(T) { this.b = { t: 0, T, a: Math.atan2(this.lc.x, this.lc.z), r: Math.max(5.4, Math.hypot(this.lc.x, this.lc.z)), y: Math.max(1.3, this.lc.y), l: this.key === 'wreck' ? new V3(0, .7, 0) : this.la.clone() }; }
   // Puts the camera; returns the field of view it wants. key: chase, far, bonnet, wreck
   place(key, e, C, dt, inp, o) {
     const R = this.r, T = R.T, cp = this.cp, ca = this.ca, m = R.camMode, soft = calm(), n = clamp(e.v / 95, 0, 1.15), back = inp?.look ? Math.PI : 0, S = dims(e.model), wide = clamp((R._asp || 1.7), .7, 2.4); this.t += dt; const t = this.t;
@@ -45,7 +45,7 @@ export class Rig {
       if (key === 'bonnet') { const q = e.yaw + (e.yv || 0) + back, s = Math.sin(q), c = Math.cos(q); cp.set(e.x + s * .35, e.y + 1.04 + this.qy * .25, e.z + c * .35); ca.set(e.x + s * 20, e.y + 1.0 + gr * 20 * bs, e.z + c * 20); fov += 9 + n * 5; roll = -clamp((e.ay || 0) * .0006, -.03, .03); }
       else {
         // distance: the car keeps nearly the same width while the lens opens, so the world rushes and the car stays big
-        const far = key === 'far' ? 1 : 0, F0 = .5 / Math.tan(f0 * Math.PI / 360), W = lerp(1.95, S.w, .7), part = R.lift ? .298 : .272, d0 = clamp(W * F0 / (wide * part), 2.7, 5.2) + n * .28 + this.cb * .12 + far * 2.6, tail = back ? S.z1 : -S.z0, wheel = back ? S.fz + .3 : -S.rz + .3, D = d0 + tail, H = S.h + .20 + n * .20 + far * .85 + (1 - Math.min(1, e.v / 8)) * (soft ? 0 : Math.sin(t * 1.15) * .010);
+        const far = key === 'far' ? 1 : 0, F0 = .5 / Math.tan(lerp(f0, this.f || f0, .55) * Math.PI / 360), W = lerp(1.95, S.w, .7), part = R.lift ? .335 : .285, d0 = clamp(W * F0 / (wide * part), 2.7, 5.2) + n * .28 + this.cb * .12 + far * 2.6, tail = back ? S.z1 : -S.z0, wheel = back ? S.fz + .3 : -S.rz + .3, D = d0 + tail, H = S.h + .20 + n * .20 + far * .85 + (1 - Math.min(1, e.v / 8)) * (soft ? 0 : Math.sin(t * 1.15) * .010);
         cp.set(e.x - sy * D + this.qx, e.y + H - gr * D * .85 * bs + this.qy, e.z - cy * D + this.qz); ca.set(e.x + sy * 9 + this.qx * .25, e.y + .98 + gr * 9 * bs + this.qy * .4, e.z + cy * 9 + this.qz * .25);
         roll = soft ? 0 : -clamp((e.ay || 0) * .00085 + e.st * .016, -.055, .055) * Math.min(1, n * 2) * bs;
         // slide the picture up or down (without tilting) until the tyres stand just above the speedometer

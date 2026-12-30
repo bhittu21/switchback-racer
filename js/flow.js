@@ -46,11 +46,11 @@ export class Shape {
 const UP = new Float64Array(4), ZP = new Float64Array(4), bank = new Map(), tbank = [];
 export function box(L, W, H) { const b = [], h = []; for (let i = 0; i < K; i++) { const u = i / (K - 1); b.push(W / 2); h.push(H * (u > .86 ? .72 : 1)); } return new Shape(-L / 2, L / 2, b, h); }
 // outline of the real model: highest point and widest point of each slice
-ON.geo.push((id, L, sp) => {
+Promise.resolve().then(() => ON.geo.push((id, L, sp) => { // after the body is finished
   let z0 = 1e9, z1 = -1e9; const G = ['paint', 'trim', 'glass'].map(k => L[0][k]?.attributes.position).filter(Boolean); for (const p of G) for (let i = 0; i < p.count; i++) { const z = p.getZ(i); if (z < z0) z0 = z; if (z > z1) z1 = z; } const b = new Float32Array(K), h = new Float32Array(K);
   for (const p of G) for (let i = 0; i < p.count; i++) { const u = (p.getZ(i) - z0) / (z1 - z0) * (K - 1), y = p.getY(i), x = Math.abs(p.getX(i)); for (const k of [Math.floor(u), Math.ceil(u)]) { if (y > h[k]) h[k] = y; if (x > b[k] && y < sp.h * .6) b[k] = x; } }
   const sm = a => a.map((v, i) => Math.max(v * .5 + ((a[i - 1] ?? v) + (a[i + 1] ?? v)) * .25, .3)); bank.set(id, { shape: new Shape(z0 - .03, z1 + .03, sm(b), sm(h).map(v => v + .02)), geo: null });
-});
+}));
 const shapeOf = c => c.spec ? bank.get(c.spec.id)?.shape : (tbank[c.kind] ??= box(...TDIM[c.kind]));
 // ---- the field in the world ------------------------------------------------
 // Moving bodies near the player, refreshed once per frame: x y z sin cos speed slope bank
@@ -91,7 +91,7 @@ const blend = { transparent: true, depthWrite: false, premultipliedAlpha: true, 
 const streamMat = () => new THREE.ShaderMaterial({ ...blend, uniforms: { uPh: { value: 0 }, uT: { value: 0 }, uO: { value: new THREE.Vector3() }, uC: { value: new THREE.Color() }, uB: { value: new THREE.Vector4() }, uPx: { value: .002 } }, vertexShader: `attribute vec4 tn;attribute vec3 ln;uniform float uPh,uT,uPx;uniform vec3 uO;uniform vec4 uB;varying vec2 k;
   void main(){vec3 p=position;float kd=floor(ln.z),f=fract(ln.z)/.999,bk=max(uB.z-p.z,0.);p.x+=uB.x*bk*bk*.5-uB.y*bk;float am=min(bk*.05,.40)*(kd>1.5?.4:1.);p.x+=am*sin(p.z*.62+uT*9.+ln.y*40.);p.y+=am*.6*sin(p.z*.47+uT*7.+ln.y*70.);
   float q=(ln.x-uPh)/24.+ln.y*7.,c=floor(q),u=q-c,h=fract(sin(mod(c,64.)*12.99+ln.y*78.2)*4375.5);float a=smoothstep(.35,.85,u)*smoothstep(1.,.86,u)*step(.45,h)*(.35+.65*h);
-  a=kd<.5?a*uO.x*smoothstep(0.,.14,f)*smoothstep(1.,.62,f):kd<1.5?a*uO.y*smoothstep(0.,.05,f)*(1.-f):uO.z*smoothstep(0.,.03,f)*pow(1.-f,1.6)*(.65+.35*sin(ln.x*2.1-uPh*2.1+ln.y*9.));
+  a=kd<.5?a*uO.x*.55*smoothstep(0.,.14,f)*smoothstep(1.,.62,f):kd<1.5?a*uO.y*smoothstep(0.,.05,f)*(1.-f):uO.z*smoothstep(0.,.03,f)*pow(1.-f,1.6)*(.65+.35*sin(ln.x*2.1-uPh*2.1+ln.y*9.));
   vec4 v=modelViewMatrix*vec4(p,1.);vec3 t=mat3(modelViewMatrix)*tn.xyz;float D=max(-v.z,.05);vec3 n=normalize(cross(t,v.xyz)+vec3(0.,1e-5,0.));float w=kd<.5?.018+bk*.030:kd<1.5?.050+bk*.045:.016+bk*.018,m=D*uPx*.8;a*=min(1.,w/m)*(kd<.5?1./(1.+bk*.9):1.)*smoothstep(uB.w,uB.w*2.6,D)*smoothstep(95.,45.,D);v.xyz+=n*sign(tn.w)*max(w,m)*1.6;k=vec2(sign(tn.w),a);gl_Position=projectionMatrix*v;if((kd<.5?uO.x:kd<1.5?uO.y:uO.z)<.004)gl_Position=vec4(2.,2.,2.,1.);}`, fragmentShader: 'varying vec2 k;uniform vec3 uC;void main(){float s=1.-k.x*k.x;float a=k.y*s*s;gl_FragColor=vec4(uC*a,a*.75);}' });
 // Loose things in the air: dust, spray, powder, leaves. One draw call of small quads stretched along their path past the camera.
 const moteMat = () => new THREE.ShaderMaterial({ ...blend, uniforms: { uPx: { value: .002 } }, vertexShader: `attribute vec4 ia,ib,ic;uniform float uPx;varying vec4 c;varying vec3 k;

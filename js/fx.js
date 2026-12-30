@@ -1,6 +1,7 @@
 // Smoke, sparks, debris, skid marks, exhaust flames, contact shadows and nitro pickups.
 import { THREE, clamp } from './core.js';
-const V3 = THREE.Vector3;
+import { air } from './flow.js';
+const V3 = THREE.Vector3, WIND = { x: 0, y: 0, z: 0 };
 class Cloud {
   constructor(scene, n, add) {
     this.n = n; this.i = 0; this.live = []; for (let i = 0; i < n; i++) this.live.push({ a: 0, p: new V3(), v: new V3(), c: new THREE.Color(), s: 1, gr: 0, dr: 0, g: 0, l: 1, k: 1, fl: null }); const g = this.g = new THREE.BufferGeometry(); this.P = new Float32Array(n * 3); this.C = new Float32Array(n * 4); this.S = new Float32Array(n); for (const [k, a, z] of [['position', this.P, 3], ['c', this.C, 4], ['z', this.S, 1]]) { const b = new THREE.BufferAttribute(a, z); b.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, b); }
@@ -8,7 +9,7 @@ class Cloud {
     this.pts = new THREE.Points(g, this.m); this.pts.frustumCulled = false; this.pts.renderOrder = add ? 11 : 10; scene.add(this.pts);
   }
   emit(x, y, z, vx, vy, vz, c, s, l, o = {}) { const p = this.live[this.i]; this.i = (this.i + 1) % this.n; p.a = p.l = l; p.p.set(x, y, z); p.v.set(vx, vy, vz); p.c.setRGB(c[0], c[1], c[2]); p.s = s; p.gr = o.gr || 0; p.dr = o.dr || 0; p.g = o.g || 0; p.k = o.k ?? 1; p.fl = o.floor ?? null; }
-  update(dt) { let n = 0; for (const p of this.live) { if (p.a <= 0) continue; p.a -= dt; if (p.a <= 0) continue; p.v.multiplyScalar(Math.exp(-p.dr * dt)); p.v.y -= p.g * dt; p.p.addScaledVector(p.v, dt); if (p.fl !== null && p.p.y < p.fl) { p.p.y = p.fl; p.v.y *= -.42; p.v.x *= .7; p.v.z *= .7; } p.s += p.gr * dt; const u = p.a / p.l; this.P[n * 3] = p.p.x; this.P[n * 3 + 1] = p.p.y; this.P[n * 3 + 2] = p.p.z; this.C[n * 4] = p.c.r; this.C[n * 4 + 1] = p.c.g; this.C[n * 4 + 2] = p.c.b; this.C[n * 4 + 3] = p.k * (u > .85 ? (1 - u) / .15 : u / .85); this.S[n] = p.s; n++; } this.g.setDrawRange(0, n); for (const k of ['position', 'c', 'z']) { const a = this.g.attributes[k]; a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = n > 0; } }
+  update(dt) { let n = 0; for (const p of this.live) { if (p.a <= 0) continue; p.a -= dt; if (p.a <= 0) continue; if (p.dr) { air(p.p.x, p.p.y, p.p.z, WIND); const k = 1 - Math.exp(-(p.dr + (Math.abs(WIND.x) + Math.abs(WIND.z)) * .22) * dt); p.v.x += (WIND.x - p.v.x) * k; p.v.y += (WIND.y - p.v.y) * k; p.v.z += (WIND.z - p.v.z) * k; } p.v.y -= p.g * dt; p.p.addScaledVector(p.v, dt); if (p.fl !== null && p.p.y < p.fl) { p.p.y = p.fl; p.v.y *= -.42; p.v.x *= .7; p.v.z *= .7; } p.s += p.gr * dt; const u = p.a / p.l; this.P[n * 3] = p.p.x; this.P[n * 3 + 1] = p.p.y; this.P[n * 3 + 2] = p.p.z; this.C[n * 4] = p.c.r; this.C[n * 4 + 1] = p.c.g; this.C[n * 4 + 2] = p.c.b; this.C[n * 4 + 3] = p.k * (u > .85 ? (1 - u) / .15 : u / .85); this.S[n] = p.s; n++; } this.g.setDrawRange(0, n); for (const k of ['position', 'c', 'z']) { const a = this.g.attributes[k]; a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = n > 0; } }
 }
 export class FX {
   constructor(world, q, maxCars) {

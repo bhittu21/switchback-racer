@@ -38,14 +38,14 @@ export class Rig {
     { const go = clamp(e.v / 12, .3, 1); for (let i = 0; i < k; i++) { this.cw += (-w * w * this.sy * go - 2 * .82 * w * this.cw) * h; this.sy += this.cw * h; } R.camYaw = wrapPi(want + this.sy); }
     { const L = Math.hypot(this.x, this.z), q = L > .75 ? (.75 + Math.tanh((L - .75) / .6) * .6) / L : 1; this.qx = this.x * q; this.qz = this.z * q; } this.qy = clamp(this.y, -.45, .45); e.bump = clamp(this.y * .12, -.03, .03);
     this.cb = damp(this.cb, e.boost || 0, e.boost ? 7 : 3, dt); R.cb = this.cb; R.gr = damp(R.gr ?? o.grade, o.grade, 6, dt); const gr = R.gr, bs = back ? -1 : 1, y = R.camYaw + back, sy = Math.sin(y), cy = Math.cos(y);
-    const f0 = fovBase(wide); let fov = f0, roll = 0, shift = R.lift ? .15 : 0; const calmk = soft ? .35 : 1; fov += (n * n * .55 + n * .45) * 9.5 * calmk + this.cb * 6 * calmk + clamp((e.acc || 0) * .10, -1.6, 1.2) * calmk;
+    const f0 = fovBase(wide); let fov = f0, roll = 0, shift = R.lift ? .15 : 0; const calmk = soft ? .35 : 1; fov += (n * n * .55 + n * .45) * 12 * calmk + this.cb * 14 * calmk + clamp((e.acc || 0) * .10, -1.6, 1.2) * calmk;
     if (key === 'wreck') { const a = this.orb = (this.orb ?? R.camYaw + Math.PI - .3) + dt * .55, r = 7.0; cp.set(e.x + Math.sin(a) * r, e.y + 1.9, e.z + Math.cos(a) * r); ca.set(e.x, e.y + .7 + (e.wreck?.h || 0) * .7, e.z); fov = 54; shift *= .8; }
     else {
       this.orb = undefined;
       if (key === 'bonnet') { const q = e.yaw + (e.yv || 0) + back, s = Math.sin(q), c = Math.cos(q); cp.set(e.x + s * .35, e.y + 1.04 + this.qy * .25, e.z + c * .35); ca.set(e.x + s * 20, e.y + 1.0 + gr * 20 * bs, e.z + c * 20); fov += 9 + n * 5; roll = -clamp((e.ay || 0) * .0006, -.03, .03); }
       else {
         // distance: the car keeps nearly the same width while the lens opens, so the world rushes and the car stays big
-        const far = key === 'far' ? 1 : 0, F0 = .5 / Math.tan(lerp(f0, this.f || f0, .55) * Math.PI / 360), W = lerp(1.95, S.w, .7), part = R.lift ? .335 : .285, d0 = clamp(W * F0 / (wide * part), 2.7, 5.2) + n * .28 + this.cb * .12 + far * 2.6, tail = back ? S.z1 : -S.z0, wheel = back ? S.fz + .3 : -S.rz + .3, D = d0 + tail, H = S.h + .20 + n * .20 + far * .85 + (1 - Math.min(1, e.v / 8)) * (soft ? 0 : Math.sin(t * 1.15) * .010);
+        const far = key === 'far' ? 1 : 0, F0 = .5 / Math.tan(lerp(f0, this.f || f0, .55) * Math.PI / 360), W = lerp(1.95, S.w, .7), part = R.lift ? .335 : .285, d0 = clamp(W * F0 / (wide * part), 2.7, 5.2) + n * .28 + this.cb * .12 + far * 2.6, tail = back ? S.z1 : -S.z0, wheel = back ? S.fz + .3 : -S.rz + .3, D = d0 + tail, H = S.h + .55 + n * .26 + far * .85 + (1 - Math.min(1, e.v / 8)) * (soft ? 0 : Math.sin(t * 1.15) * .010);
         cp.set(e.x - sy * D + this.qx, e.y + H - gr * D * .85 * bs + this.qy, e.z - cy * D + this.qz); ca.set(e.x + sy * 9 + this.qx * .25, e.y + .98 + gr * 9 * bs + this.qy * .4, e.z + cy * 9 + this.qz * .25);
         roll = soft ? 0 : -clamp((e.ay || 0) * .00085 + e.st * .016, -.055, .055) * Math.min(1, n * 2) * bs;
         // slide the picture up or down (without tilting) until the tyres stand just above the speedometer
@@ -58,7 +58,7 @@ export class Rig {
     const B = this.b; if (B) { B.t += dt; const u = clamp(B.t / B.T, 0, 1), f = u * u * u * (u * (u * 6 - 15) + 10); if (u >= 1) this.b = null; else { const rx = cp.x - e.x, rz = cp.z - e.z, a = Math.atan2(rx, rz), rr = lerp(B.r, Math.hypot(rx, rz), f), aa = B.a + wrapPi(a - B.a) * f; cp.set(e.x + Math.sin(aa) * rr, lerp(e.y + B.y, cp.y, f), e.z + Math.cos(aa) * rr); ca.set(lerp(e.x + B.l.x, ca.x, f), lerp(e.y + B.l.y, ca.y, f), lerp(e.z + B.l.z, ca.z, f)); roll *= f; } }
     this.lc.set(cp.x - e.x, cp.y - e.y, cp.z - e.z); this.la.set(ca.x - e.x, ca.y - e.y, ca.z - e.z);
     // vibration: road texture grows with speed, kerbs and hits come on top; mostly tiny turns, so it stays sharp and never sickens
-    const sh = Math.min(R.shake, 1), hitk = sh * sh * .8 + sh * .2, kerb = !e.air && !e.wreck && Math.abs(e.d) > 8.1 ? n : 0, road = (e.air || e.wreck ? 0 : n * n * .55 + kerb * 1.1 + (R.t < 0 && e.spec.snd !== 'ev' ? clamp((e.rpm - 2500) / 6000, 0, 1) * .35 : 0)) + this.cb * .35, amp = (road * .0011 + hitk * .011) * (soft ? .15 : 1), pos = (road * .0032 + hitk * .034) * (soft ? .15 : 1);
+    const sh = Math.min(R.shake, 1), hitk = sh * sh * .7 + sh * .3, kerb = !e.air && !e.wreck && Math.abs(e.d) > 8.1 ? n : 0, road = (e.air || e.wreck ? 0 : n * n * .55 + kerb * 1.1 + (R.t < 0 && e.spec.snd !== 'ev' ? clamp((e.rpm - 2500) / 6000, 0, 1) * .35 : 0)) + this.cb * .35, amp = (road * .0011 + hitk * .026) * (soft ? .15 : 1), pos = (road * .0032 + hitk * .10) * (soft ? .15 : 1);
     C.position.set(cp.x + wob(t, 1) * pos * .5, cp.y + wob(t, 2) * pos, cp.z + wob(t, 3) * pos * .5); C.lookAt(ca); C.rotateX(wob(t, 4) * amp); C.rotateY(wob(t, 5) * amp * .7); this.ro = damp(this.ro || 0, roll, 9, dt); C.rotateZ(this.ro + (soft ? 0 : (this.kr || 0) * .05) + wob(t, 6) * amp * .8);
     // lens: opens with a small overshoot when the nitro hits
     if (!this.f) { this.f = fov; this.fw = 0; } for (let i = 0; i < k; i++) { this.fw += ((fov - this.f) * 42 - 9.4 * this.fw) * h; this.f += this.fw * h; } R.fov = this.f; this.vs = this.vs === null ? shift : damp(this.vs, shift, this.b ? 7 : 14, dt); R.speed = (sstep(38, 100, e.v) * .36 + this.cb * .44) * (soft ? .3 : 1) * (key === 'wreck' ? .2 : 1); return this.f;
@@ -91,7 +91,9 @@ ON.cam.push((R, C, dt) => {
   if (on && e.gear > s.gear && e.v > 8 && e.spec.snd !== 'ev') { const p = .42 * clamp(1.25 - e.gear * .09, .6, 1.2); R.rig.vx += Math.sin(e.dir) * p; R.rig.vz += Math.cos(e.dir) * p; R.rig.fw -= 7; } s.gear = e.gear;
   const E = R.eng; if (E && !E.dip) { const set = E.set; E.dip = 1; E.set = (r, l, v, ...q) => { E.dip = e.sh > 0 ? .55 : Math.min(1, E.dip + .12); set(r, l * (.4 + .6 * E.dip), v * E.dip, ...q); }; }
   // events
-  if (e.boost > 0 && !s.boost && on) { buzz(22, .4); R.rig.fw += calm() ? 0 : 26; } s.boost = e.boost;
+  if (e.boost > 0 && !s.boost && on) { buzz(22, .4); R.rig.fw += calm() ? 0 : 44; } s.boost = e.boost;
+  // landings and hits shake the picture, harder the harder they are; leaving a ramp gives a small jolt
+  if (on) { if (!e.air && s.air > .12) { const k = clamp(.38 + s.air * .75, 0, 1.15); R.shake = Math.max(R.shake, k); R.rig.vy -= 2.2 * k; R.rig.fw -= 16 * k; } else if (e.air && !s.fly) R.shake = Math.max(R.shake, .28); if (R.rig.hit > 2) { R.shake = Math.max(R.shake, clamp(.3 + R.rig.hit * .06, 0, 1.15)); } } s.fly = e.air;
   if (s.air > .35 && !e.air && on) buzz(28, .7); s.air = e.air ? e.at || 0 : 0; if (e.wreck && !s.wreck) buzz([70, 50, 90], 1); else if (R.rig.hit > 4) buzz(clamp(Math.round(R.rig.hit * 3), 14, 45), clamp(R.rig.hit / 14, .3, 1)); s.wreck = !!e.wreck;
   // things that pass: lamp posts, tunnel mouths, gallery columns, cars
   if (S?.ok) {

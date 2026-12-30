@@ -9,7 +9,7 @@ import { ON, run } from './plug.js';
 import { mirror } from './envmap.js';
 const V3 = THREE.Vector3, TAU = Math.PI * 2, HL = 2.25, HWD = .98, EDGE = 8.75;
 export const LANES = [-6.6, -2.2, 2.2, 6.6];
-const TRAF = { off: 0, light: 14, medium: 24, heavy: 40 };
+const TRAF = { off: 0, light: 20, medium: 38, heavy: 60 };
 export class Race {
   // o: world, sound, q, grid[{id,name,car,paint,bot}], me (id), owner(entry)->bool, laps, seed, traffic, clock()->race seconds, hud, emit(event), assist, drive (menu mode)
   constructor(o) {

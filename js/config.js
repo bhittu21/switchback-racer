@@ -11,5 +11,5 @@ export const CONFIG = {
   brokers: ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt'],
   // STUN finds a direct route between two players. Add a TURN server here for the strictest networks.
   ice: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],
-  topic: 'switchback-racer/v1'
+  topic: 'switchback-racer/v2'
 };

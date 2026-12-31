@@ -57,7 +57,7 @@
   function popup(files) { ready = 1; H.length = 0; speed = 0; pump(); pop = { files, f: 0, t: now(), big: !ls.get('small', 0) }; run4(); }
   function popStep(sec) {
     const P = $('dl'), [g, a] = count(pop.files), left = a - g; if (left <= 0) { if (!pop.end) { pop.end = now(); put('dlN', ''); put('dlU', 'Everything is ready'); put('dlM', `${mb(a)} MB downloaded`); put('dlP', '100%'); $('dlB').style.transform = 'scaleX(1)'; P.classList.add('full'); ls.set('been', 1); } else if (now() - pop.end > 1500) { pop = null; P.classList.remove('on'); } return; }
-    if (!P.classList.contains('on')) { if (now() - pop.t < 700 || (speed && left / speed < 1.5)) return; P.classList.add('on'); paint(); sec = 1; } P.classList.toggle('mini', !pop.big);
+    if (!P.classList.contains('on')) { if (now() - pop.t < (ls.get('been', 0) ? 5000 : 700) || (speed && left / speed < 1.5)) return; P.classList.add('on'); paint(); sec = 1; } P.classList.toggle('mini', !pop.big);
     if (sec) { const n = clock(pop, left), x = state(), [N, U] = n ? say(n) : ['', 'Measuring your speed…']; put('dlN', x ? '' : N); put('dlU', x || U); }
     pop.f = Math.max(pop.f, g / a); put('dlM', `${mb(g)} of ${mb(a)} MB` + (speed && !state() ? ` at ${rate()}` : '')); put('dlP', Math.floor(pop.f * 100) + '%'); $('dlB').style.transform = `scaleX(${pop.f.toFixed(4)})`;
   }

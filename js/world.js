@@ -19,6 +19,12 @@ export function tex(name, srgb = false, wrap = true) {
 }
 // Every picture arrives small first, so the game opens quickly; the sharp one follows behind the menu and takes its place (World.sharpen).
 const QUICK = new Set(['rock', 'rock_n', 'cliff', 'cliff_n', 'grass', 'grass_n', 'soil', 'soil_n', 'mead', 'scree', 'road', 'road_n', 'trees2', 'trees2_n', 'bush', 'bush_n'].map(n => n + '.bin')), live = new Map(), breath = () => new Promise(f => setTimeout(f, 0));
+// every picture of a map: its place in the shaders, the small file it starts with, and the sharp one for this quality
+export function pictures(map, q) {
+  const E = map === 'ember', cl = E ? 'cliff' : 'rock', fl = E ? 'soil' : 'grass', P = q.full ? '' : 's/';
+  return [['road', 'road', 1], ['rock', cl, 1], ['flat', fl, 1], ['scree', 'scree', 1], ['far', E ? 'sand' : 'mead', 1], ['road_n', 'road_n'], ['flat_n', fl + '_n'], ['rock_n', cl + '_n'], ...(E ? [] : [['trees', 'trees2', 1, false], ['trees_n', 'trees2_n', 0, false]]), ['bush', 'bush', 1, false], ['bush_n', 'bush_n', 0, false], ['tuft', 'tuft', 1, false], ['conc', 'conc', 1], ['snow', 'snow', 1]].map(([k, n, c, wr]) => {
+    const f = n + '.bin', small = (QUICK.has(f) ? 'q/' : 's/') + f; return { k, f, c: !!c, wr, small, best: q.tier < 2 && ['rock_n', 'flat_n', 'road_n'].includes(k) ? small : (q.tier > 1 && k.startsWith('trees') ? '' : P) + f }; });
+}
 // Mountain heights: plain numbers (high bytes, low bytes, distance to road), never a picture. Checked before use.
 async function heights(url, n, lo, hi) {
   let raw = gunzipSync(await load('assets/' + url)); const N2 = n * n, h = new Float32Array(N2), k = (hi - lo) / 65535;
@@ -99,13 +105,10 @@ export class World {
     const j = JSON.parse(new TextDecoder().decode(await load(`assets/${map}.json`))); const T = this.track = new Track(j); progress(.1);
     const [near, far, mImg] = await Promise.all([heights(map + '-h.bin', N, j.lo, j.hi), heights(map + '-f.bin', 257, j.flo, j.fhi), tex(map + '-m.bin', false, false)]); progress(.35);
     this.H = near.h; this.D = near.dist;
-    const P = this.q.full ? '' : 's/', tx = {}, want = this.want = []; const get = async (k, f, c, wr) => {
-      const small = (QUICK.has(f) ? 'q/' : 's/') + f, t = await tex(small, c, wr); t.anisotropy = this.q.full ? 8 : 4; tx[k] = t; let e = live.get(f); if (!e) live.set(f, e = { t, has: small });
-      const best = this.q.tier < 2 && ['rock_n', 'flat_n', 'road_n'].includes(k) ? small : (this.q.tier > 1 && k.startsWith('trees') ? '' : P) + f; if (e.has !== best && !(best === small)) want.push({ e, best });
-    };
-    const cl = ember ? 'cliff' : 'rock', fl = ember ? 'soil' : 'grass', fr = ember ? 'sand' : 'mead';
-    await Promise.all([get('rock', cl + '.bin', true), get('rock_n', cl + '_n.bin'), get('flat', fl + '.bin', true), get('flat_n', fl + '_n.bin'), get('far', fr + '.bin', true), get('scree', 'scree.bin', true), get('road', 'road.bin', true), get('road_n', 'road_n.bin'), get('conc', 'conc.bin', true), get('snow', 'snow.bin', true),
-      get('bush', 'bush.bin', true, false), get('bush_n', 'bush_n.bin', false, false), get('tuft', 'tuft.bin', true, false), ...(ember ? [] : [get('trees', 'trees2.bin', true, false), get('trees_n', 'trees2_n.bin', false, false)]),
+    const tx = {}, want = this.want = [];
+    await Promise.all([...pictures(map, this.q).map(async ({ k, f, c, wr, small, best }) => {
+      let e = live.get(f); const from = e ? e.has : globalThis.SB_LOAD?.have('assets/' + best) ? best : small, t = e ? e.t : await tex(from, c, wr); t.anisotropy = this.q.aniso || 4; tx[k] = t; e = live.get(f); if (!e) live.set(f, e = { t, has: from }); if (e.has !== best) want.push({ e, best });
+    }),
       tex('noise.bin').then(t => tx.noise = t), tex('water_n.bin').then(t => tx.water_n = t), gltf(`assets/m/rock_${ember ? 'e' : 's'}.glb`).then(g => this.rockG = g)]);
     this.tx = tx; progress(.6); await globalThis.SB_FONTS; await breath();
     { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(mImg.image, 0, 0, 512, 512); this.maskPx = g.getImageData(0, 0, 512, 512).data; }
@@ -462,7 +465,7 @@ export class World {
   }
   // fetch the sharp pictures one after another; apply() swaps in those that have arrived
   sharpFiles() { return (this.want || []).filter(w => !w.img && w.e.has !== w.best).map(w => 'assets/' + w.best); }
-  sharpen(each = () => { }) { return this.sharp ??= (async () => { for (const w of this.want) { if (this.gone) return; if (w.e.has === w.best) continue; try { const im = await loader.loadAsync(w.u = await blobUrl(w.best)); await im.image.decode?.().catch(() => 0); w.img = im.image; if (this.gone && w.e.has.startsWith('q/')) this.apply(); } catch { continue; } finally { if (w.u) URL.revokeObjectURL(w.u); } if (!this.gone) each(); } })(); }
+  sharpen(each = () => { }) { return this.sharp ??= (async () => { for (const w of this.want) { if (this.gone) return; if (w.e.has === w.best) continue; try { await globalThis.SB_LOAD?.get('assets/' + w.best, 3); const im = await loader.loadAsync(w.u = await blobUrl(w.best)); await im.image.decode?.().catch(() => 0); w.img = im.image; if (this.gone && w.e.has.startsWith('q/')) this.apply(); } catch { continue; } finally { if (w.u) URL.revokeObjectURL(w.u); } if (!this.gone) each(); } })(); }
   apply(max = 99) { let n = 0; for (const w of this.want || []) if (w.img) { if (w.e.has !== w.best) { w.e.t.dispose(); w.e.t.image = w.img; w.e.t.needsUpdate = true; w.e.has = w.best; this.r.initTexture(w.e.t); n++; } w.img = null; if (n >= max) break; } return n; }
   dispose() { this.gone = 1; const seen = new Set(); this.scene.traverse(o => { if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); } if (o.material) for (const m of [].concat(o.material)) { if (m.map?.isCanvasTexture) m.map.dispose(); m.dispose(); } if (o.isInstancedMesh) o.dispose(); }); this.lods?.forEach(g => g.dispose()); for (const t of [this.nH, this.fH, this.dT, this.eN, this.eF, this.atmo?.tex, this.clouds]) t?.dispose(); this.envRT?.dispose(); this.sunL?.dispose(); this.pb?.dispose(); this.pe?.dispose(); this.pg?.dispose(); this.scene.clear(); }
 }

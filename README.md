@@ -60,6 +60,8 @@ Phones and tablets get on-screen buttons.
 
 Instanced wind-blown grass, anisotropic brushed-metal rims, contact shadows, impulse-based rigid-body crashes (`js/phys.js`), cloth flags (`js/cloth.js`), and a trackside broadcast camera (in `js/race.js`). Grass density and shading scale with the Graphics setting.
 
+Loading: `tools/boot.js` is copied into `index.html` by `node tools/stamp.mjs` (run it after any change). It downloads the small `assets/q/` pictures and one car first, shows the seconds left, and the sharp pictures follow behind the menu.
+
 Car and driving detail, one file each, joined through `js/plug.js` and `js/mods.js`:
 
 - `loft.js` lofted bodywork, `param.js` parametric wheels, tyres and brakes, `decals.js` liveries, numbers and plates, `bump.js` paint flake, carbon, tyre tread and road relief.

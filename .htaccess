@@ -15,9 +15,9 @@ RewriteRule ^(api/|tools/|README\.md|package\.json|vercel\.json) - [F,L]
 </IfModule>
 
 <IfModule mod_headers.c>
-# pictures, sounds and models are kept for a week; code is always checked for updates
+# pictures, sounds and models carry their own version number, so they are kept for a year; code is always checked for updates
 <FilesMatch "\.(glb|bin|webp|jpe?g|png|mp3|woff2)$">
-Header set Cache-Control "public, max-age=604800, no-transform"
+Header set Cache-Control "public, max-age=31536000, immutable, no-transform"
 </FilesMatch>
 <FilesMatch "\.(html|js|css|json)$">
 Header set Cache-Control "no-cache, no-transform"

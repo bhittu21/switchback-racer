@@ -74,5 +74,7 @@ Car and driving detail, one file each, joined through `js/plug.js` and `js/mods.
 
 ## Credits
 
+Made by **Sheikh Abir Ali**, open for collaboration: [portfolio](https://sheikhabirali.netlify.app/), [LinkedIn](https://linkedin.com/in/sheikhabirali), [email](mailto:sheikhabirali@gmail.com).
+
 Cars, cabins, ground, trees and sounds come from artists who share their work freely; see `CREDITS.md` and the Credits page (`credits.html`). Keep that page online: some licences (CC BY) require it. Music, tracks and code are original. Car names are made up, and no real maker's badges are used.
 three.js (MIT, `lib/THREE-LICENSE.txt`), fflate (MIT). Barlow Condensed font (SIL Open Font License, `fonts/OFL.txt`).

@@ -28,7 +28,7 @@ export const ATMOS = `uniform sampler2D uSky;uniform float uAz;vec3 airlight(vec
 
 let vol = null; // 64^3 tileable noise: r Perlin-Worley shapes, g fine erosion
 export async function cloudNoise(url) {
-  if (vol) return vol; const p = gunzipSync(await load(url)), M = 512 * 512, o = new Uint8Array(64 * 64 * 64 * 2); let q = 0; for (let k = 0; k < 64; k++) for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) { const s = ((k >> 3) * 64 + j) * 512 + (k & 7) * 64 + i; o[q++] = p[s]; o[q++] = p[M + s]; }
+  if (vol) return vol; let p = gunzipSync(await load(url)); if (p.length % 2) { p = p.subarray(1); for (let i = 0; i < p.length; i += 512) for (let v = 0, k = i; k < i + 512; k++) { v = v + p[k] & 255; p[k] = v << 1; } } const M = 512 * 512, o = new Uint8Array(64 * 64 * 64 * 2); let q = 0; for (let k = 0; k < 64; k++) for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) { const s = ((k >> 3) * 64 + j) * 512 + (k & 7) * 64 + i; o[q++] = p[s]; o[q++] = p[M + s]; }
   const t = new THREE.Data3DTexture(o, 64, 64, 64); t.format = THREE.RGFormat; t.type = THREE.UnsignedByteType; t.unpackAlignment = 1; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.needsUpdate = true; return vol = t;
 }
 const f3 = a => `vec3(${a.map(v => (+v).toFixed(4)).join(',')})`;

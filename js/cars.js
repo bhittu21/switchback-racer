@@ -74,7 +74,7 @@ const TCOL = [0xc9ccce, 0x24272b, 0x6d100d, 0x1f3e66, 0x7c8186, 0x9a8a68, 0x2640
 export async function loadTraffic() { await Promise.all(TKIND.map(async k => { if (tbank.has(k)) return; const g = await gltf(`assets/m/t_${k}.glb`); let m; g.scene.traverse(o => { if (o.isMesh) m = o; }); m.material.map.anisotropy = 4; tbank.set(k, { g: flat(m), map: m.material.map }); })); }
 export class TrafficMesh {
   constructor(scene, n, night) {
-    const lamp = night ? 'vec3(5.)' : 'vec3(1.1)'; this.sets = TKIND.map((k, i) => { const { g, map } = tbank.get(k), mat = lit(new THREE.MeshStandardMaterial({ map, roughness: .42, metalness: .12, envMapIntensity: 1.1 }), { key: 't' + night, map: `float ta=sampledDiffuseColor.a;diffuseColor.a=1.;float pm=step(.35,ta)*step(ta,.7);float lp=step(ta,.2);
+    const lamp = night ? 'vec3(5.)' : 'vec3(1.1)'; this.sets = (tbank.size < TKIND.length ? [] : TKIND).map((k, i) => { const { g, map } = tbank.get(k), mat = lit(new THREE.MeshStandardMaterial({ map, roughness: .42, metalness: .12, envMapIntensity: 1.1 }), { key: 't' + night, map: `float ta=sampledDiffuseColor.a;diffuseColor.a=1.;float pm=step(.35,ta)*step(ta,.7);float lp=step(ta,.2);
       #ifdef USE_INSTANCING_COLOR
       diffuseColor.rgb=mix(diffuseColor.rgb,sampledDiffuseColor.rgb*sampledDiffuseColor.rgb*0.+sampledDiffuseColor.rgb,1.-pm);
       #endif

@@ -17,9 +17,18 @@ export function tex(name, srgb = false, wrap = true) {
   const p = blobUrl(name).then(u => loader.loadAsync(u)).then(t => { if (srgb) t.colorSpace = THREE.SRGBColorSpace; if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; });
   p.catch(() => cache.delete(name)); cache.set(name, p); return p;
 }
+// Every picture arrives small first, so the game opens quickly; the sharp one follows behind the menu and takes its place (World.sharpen).
+const QUICK = new Set(['rock', 'rock_n', 'cliff', 'cliff_n', 'grass', 'grass_n', 'soil', 'soil_n', 'mead', 'scree', 'road', 'road_n', 'trees2', 'trees2_n', 'bush', 'bush_n'].map(n => n + '.bin')), live = new Map(), breath = () => new Promise(f => setTimeout(f, 0));
 // Mountain heights: plain numbers (high bytes, low bytes, distance to road), never a picture. Checked before use.
 async function heights(url, n, lo, hi) {
-  const raw = gunzipSync(await load('assets/' + url)), N2 = n * n; if (raw.length !== N2 * 3) throw new Error('damaged map file ' + url); const h = new Float32Array(N2), k = (hi - lo) / 65535;
+  let raw = gunzipSync(await load('assets/' + url)); const N2 = n * n, h = new Float32Array(N2), k = (hi - lo) / 65535;
+  if (raw.length === N2 * 3 + 1 && raw[0] === 80) { // packed: each point stored as its difference from the slope around it (about a third smaller)
+    raw = raw.subarray(1); const v = new Int32Array(N2), dist = new Uint8Array(N2);
+    for (let j = 0, i = 0; j < n; j++) for (let c = 0; c < n; c++, i++) { const z = raw[i] * 256 + raw[N2 + i], y = raw[2 * N2 + i], L = c > 0, U = j > 0;
+      v[i] = ((z & 1 ? -(z + 1) / 2 : z / 2) + (L && U ? v[i - 1] + v[i - n] - v[i - n - 1] : L ? v[i - 1] : U ? v[i - n] : 0)) & 65535; dist[i] = (y & 1 ? -(y + 1) / 2 : y / 2) + (L && U ? dist[i - 1] + dist[i - n] - dist[i - n - 1] : L ? dist[i - 1] : U ? dist[i - n] : 0); h[i] = lo + v[i] * k; }
+    return { h, dist };
+  }
+  if (raw.length !== N2 * 3) throw new Error('damaged map file ' + url);
   for (let i = 0; i < N2; i++) h[i] = lo + (raw[i] * 256 + raw[N2 + i]) * k; return { h, dist: raw.slice(N2 * 2) };
 }
 function normalTex(h, n, cell) {
@@ -90,12 +99,15 @@ export class World {
     const j = JSON.parse(new TextDecoder().decode(await load(`assets/${map}.json`))); const T = this.track = new Track(j); progress(.1);
     const [near, far, mImg] = await Promise.all([heights(map + '-h.bin', N, j.lo, j.hi), heights(map + '-f.bin', 257, j.flo, j.fhi), tex(map + '-m.bin', false, false)]); progress(.35);
     this.H = near.h; this.D = near.dist;
-    const P = this.q.full ? '' : 's/', tx = {}, get = (k, f, c, wr) => tex((this.q.tier > 1 && k.startsWith('trees') ? '' : P) + f, c, wr).then(t => { t.anisotropy = this.q.full ? 8 : 4; tx[k] = t; });
+    const P = this.q.full ? '' : 's/', tx = {}, want = this.want = []; const get = async (k, f, c, wr) => {
+      const small = (QUICK.has(f) ? 'q/' : 's/') + f, t = await tex(small, c, wr); t.anisotropy = this.q.full ? 8 : 4; tx[k] = t; let e = live.get(f); if (!e) live.set(f, e = { t, has: small });
+      const best = this.q.tier < 2 && ['rock_n', 'flat_n', 'road_n'].includes(k) ? small : (this.q.tier > 1 && k.startsWith('trees') ? '' : P) + f; if (e.has !== best && !(best === small)) want.push({ e, best });
+    };
     const cl = ember ? 'cliff' : 'rock', fl = ember ? 'soil' : 'grass', fr = ember ? 'sand' : 'mead';
     await Promise.all([get('rock', cl + '.bin', true), get('rock_n', cl + '_n.bin'), get('flat', fl + '.bin', true), get('flat_n', fl + '_n.bin'), get('far', fr + '.bin', true), get('scree', 'scree.bin', true), get('road', 'road.bin', true), get('road_n', 'road_n.bin'), get('conc', 'conc.bin', true), get('snow', 'snow.bin', true),
       get('bush', 'bush.bin', true, false), get('bush_n', 'bush_n.bin', false, false), get('tuft', 'tuft.bin', true, false), ...(ember ? [] : [get('trees', 'trees2.bin', true, false), get('trees_n', 'trees2_n.bin', false, false)]),
       tex('noise.bin').then(t => tx.noise = t), tex('water_n.bin').then(t => tx.water_n = t), gltf(`assets/m/rock_${ember ? 'e' : 's'}.glb`).then(g => this.rockG = g)]);
-    this.tx = tx; progress(.6);
+    this.tx = tx; progress(.6); await globalThis.SB_FONTS; await breath();
     { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(mImg.image, 0, 0, 512, 512); this.maskPx = g.getImageData(0, 0, 512, 512).data; }
     // the shading map reads top-down like the heights; flipped, every shadow lands on the wrong side of the map
     if (mImg.flipY) { mImg.flipY = false; mImg.needsUpdate = true; } U.uM.value = mImg; U.uNoise.value = tx.noise;
@@ -107,8 +119,8 @@ export class World {
     const sunL = this.sunL = new THREE.DirectionalLight(new THREE.Color(...w.sun), w.si); s.add(sunL, sunL.target); sunL.position.copy(this.sun).multiplyScalar(120);
     if (this.q.shadow) { sunL.castShadow = true; sunL.shadow.mapSize.setScalar(this.q.shadow); const c = sunL.shadow.camera, e = this.q.tier > 2 ? 52 : this.q.tier > 1 ? 34 : 20; c.left = c.bottom = -e; c.right = c.top = e; c.near = 20; c.far = 240; sunL.shadow.bias = -.0012; sunL.shadow.normalBias = .05; }
     s.add(this.hemi = new THREE.HemisphereLight(new THREE.Color(...w.sky), new THREE.Color(...w.gnd), w.hi * 1.0));
-    this.sky(); progress(.7);
-    this.terrain(near, far, j); this.road(); progress(.82); this.structures(); this.nature(); this.grass(); this.flags = new Flags(this, lit); this.precip(); progress(.95);
+    this.sky(); progress(.7); await breath();
+    this.terrain(near, far, j); await breath(); this.road(); progress(.82); await breath(); this.structures(); await breath(); this.nature(); await breath(); this.grass(); await breath(); this.flags = new Flags(this, lit); this.precip(); progress(.95);
     this.base = s.children.length;
   }
   height(x, z) {
@@ -448,5 +460,9 @@ export class World {
     for (const h of this.chunks) { S.push(h.m.visible, h.m.geometry); h.m.visible = h.box.distanceToPoint(cam.position) < 2000 && f.intersectsBox(h.box); h.m.geometry = this.lods[h.near ? 0 : h.road ? 1 : 3]; } for (const t of this.trees) { S.push(t.m.visible); t.m.visible = t.c.distanceTo(cam.position) < Math.min(t.far, far) + 60; } const g = this.grassM?.visible; if (this.grassM) this.grassM.visible = false;
     return () => { let i = 0; for (const h of this.chunks) { h.m.visible = S[i++]; h.m.geometry = S[i++]; } for (const t of this.trees) t.m.visible = S[i++]; if (this.grassM) this.grassM.visible = g; };
   }
-  dispose() { const seen = new Set(); this.scene.traverse(o => { if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); } if (o.material) for (const m of [].concat(o.material)) { if (m.map?.isCanvasTexture) m.map.dispose(); m.dispose(); } if (o.isInstancedMesh) o.dispose(); }); this.lods?.forEach(g => g.dispose()); for (const t of [this.nH, this.fH, this.dT, this.eN, this.eF, this.atmo?.tex, this.clouds]) t?.dispose(); this.envRT?.dispose(); this.sunL?.dispose(); this.pb?.dispose(); this.pe?.dispose(); this.pg?.dispose(); this.scene.clear(); }
+  // fetch the sharp pictures one after another; apply() swaps in those that have arrived
+  sharpFiles() { return (this.want || []).filter(w => !w.img && w.e.has !== w.best).map(w => 'assets/' + w.best); }
+  sharpen(each = () => { }) { return this.sharp ??= (async () => { for (const w of this.want) { if (this.gone) return; if (w.e.has === w.best) continue; try { const im = await loader.loadAsync(w.u = await blobUrl(w.best)); await im.image.decode?.().catch(() => 0); w.img = im.image; } catch { continue; } finally { if (w.u) URL.revokeObjectURL(w.u); } if (!this.gone) each(); } })(); }
+  apply(max = 99) { let n = 0; for (const w of this.want || []) if (w.img) { if (w.e.has !== w.best) { w.e.t.dispose(); w.e.t.image = w.img; w.e.t.needsUpdate = true; w.e.has = w.best; this.r.initTexture(w.e.t); n++; } w.img = null; if (n >= max) break; } return n; }
+  dispose() { this.gone = 1; const seen = new Set(); this.scene.traverse(o => { if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); } if (o.material) for (const m of [].concat(o.material)) { if (m.map?.isCanvasTexture) m.map.dispose(); m.dispose(); } if (o.isInstancedMesh) o.dispose(); }); this.lods?.forEach(g => g.dispose()); for (const t of [this.nH, this.fH, this.dT, this.eN, this.eF, this.atmo?.tex, this.clouds]) t?.dispose(); this.envRT?.dispose(); this.sunL?.dispose(); this.pb?.dispose(); this.pe?.dispose(); this.pg?.dispose(); this.scene.clear(); }
 }

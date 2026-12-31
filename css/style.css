@@ -52,7 +52,12 @@ label{color:var(--mut);font-weight:600;font-size:16px}
 /* modals */
 .modal{position:absolute;inset:0;background:rgba(6,8,10,.66);display:grid;place-items:center;z-index:20}.modal>div{background:#17191c;padding:26px 30px;width:min(430px,90%);display:grid;gap:11px;max-height:94%;overflow:auto;touch-action:pan-y}.modal .set{width:min(660px,94%)}.modal p{color:var(--mut)}
 #setrows{display:grid;grid-template-columns:auto 1fr;gap:9px 22px;align-items:center}#setrows .opts{justify-content:flex-end}#setrows .chips button{padding:0 14px}
-#load{position:absolute;inset:0;background:#101214;display:grid;align-items:end;padding:44px;z-index:30;transition:opacity .5s}#load.off{opacity:0;pointer-events:none}#load>div{display:grid;gap:12px;width:min(560px,100%)}#load h1{font-size:clamp(56px,10vw,120px)}#load p{color:var(--mut);font-size:20px}
+#load{position:absolute;inset:0;background:#15181a url(data:image/webp;base64,UklGRtwAAABXRUJQVlA4INAAAABQBQCdASogABIAPtVYokyoJSMisAwBABqJYgCdMxglvxWtvofQdmQghhGsght0cPWoxgAA/dJgeIudJPJzca8daC1H8XdsRiSsijWcdcP1eWvwUcQxTBZXa2/nhXtJQHkdSDl0PnsfbvqSUyCwvwsrGd1+H7cEwpjE3BeV3uV45g0shTHH3eWqGDgokl62jMNLlOX2QYgfmPYZq9JAdc3NOUGJBRkId92HeKhxssG1dZKMAQ2tmXighPPTP8egxAWO3W7PFs2rC7jTnJ07sgAA) center/cover;display:grid;align-items:end;padding:44px;z-index:30;transition:opacity .5s;overflow:hidden}#load:not(.on){display:none}#load.off{opacity:0;pointer-events:none}
+#shots,#load::after{position:absolute;inset:0;content:""}#load::after{background:linear-gradient(0deg,rgba(10,12,14,.92) 0,rgba(10,12,14,.66) 38%,rgba(10,12,14,0) 78%)}#shots img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .9s;animation:pan0 9s linear both}#shots img.in{opacity:1}#shots .k1{animation-name:pan1}#shots .k2{animation-name:pan2}
+@keyframes pan0{from{transform:scale(1.04)}to{transform:scale(1.20) translate(-1.5%,-1%)}}@keyframes pan1{from{transform:scale(1.16) translate(3%,0)}to{transform:scale(1.10) translate(-3.5%,0)}}@keyframes pan2{from{transform:scale(1.18) translate(-2.5%,1%)}to{transform:scale(1.06) translate(2%,0)}}
+#load .info{position:relative;z-index:1;display:grid;gap:10px;width:min(600px,100%)}#load h1{font-size:clamp(44px,8vw,96px)}#load p{color:var(--mut);font-size:19px;margin:0}#load #eta{display:flex;align-items:baseline;gap:12px;color:#fff;min-height:64px;font:600 26px/1.15 BC,sans-serif}#eta b{font:italic 800 64px/1 BC,sans-serif;font-variant-numeric:tabular-nums}#eta b:empty{display:none}#load #tip{color:#fff;min-height:2.6em}#load #first{font-size:17px}
+#load .bar{position:relative;overflow:hidden}#load .bar i{width:100%;transform:scaleX(0);transform-origin:0 50%;transition:transform .3s linear}#load .bar::after{content:"";position:absolute;inset:0;width:30%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent);animation:run 1.5s linear infinite}@keyframes run{from{transform:translateX(-100%)}to{transform:translateX(440%)}}
+@media(prefers-reduced-motion:reduce){#shots img,#load .bar::after{animation:none}}
 .bar{height:6px;background:rgba(255,255,255,.18)}.bar i{display:block;height:100%;width:0;background:var(--hot);transition:width .25s}
 /* race hud */
 #hud{position:absolute;inset:0;pointer-events:none;text-shadow:0 1px 6px rgba(0,0,0,.65)}#hud button{pointer-events:auto}
@@ -106,3 +111,9 @@ label{color:var(--mut);font-weight:600;font-size:16px}
 .intro :is(#touch,#gauge,#board,#map,#clock){opacity:0}#touch,#gauge,#board,#map,#clock{transition:opacity .35s}.intro #touch{pointer-events:none}
 #clock{background:#0a0c0e73;padding:4px 12px 5px;border-radius:5px;top:calc(9px + var(--st))}.short #mid{top:calc(50px + var(--st))}
 .short.narrow #menu nav{width:44%}.short.narrow .big b{font-size:23px}.short.narrow .big span{font-size:13px;line-height:1.15;display:block}
+/* loading screen on phones */
+.short #load{padding:calc(16px + var(--st)) calc(28px + var(--sr)) calc(20px + var(--sb)) calc(28px + var(--sl))}.short #load .info{gap:6px}.short #load h1{font-size:44px}.short #load p{font-size:17px;line-height:1.25}.short #load #eta{min-height:48px;font-size:21px}.short #eta b{font-size:48px}.short #load #tip{min-height:2.5em}
+.narrow #load{padding-left:calc(20px + var(--sl));padding-right:calc(20px + var(--sr))}
+/* names above other players */
+#tags{position:absolute;inset:0;overflow:hidden;pointer-events:none}#tags div{position:absolute;left:0;top:0;display:flex;gap:6px;align-items:baseline;white-space:nowrap;padding:1px 9px 2px;background:rgba(14,16,18,.72);border-bottom:3px solid var(--sig);font:600 17px/1.2 BC,sans-serif;color:#fff}#tags span{color:var(--mut);font-size:15px}#tags span:empty{display:none}
+#nethint{pointer-events:auto}

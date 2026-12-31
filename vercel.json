@@ -2,7 +2,16 @@
  "cleanUrls": true,
  "headers": [
   {
-   "source": "/(assets|fonts|lib)/(.*)",
+   "source": "/assets/(.*)",
+   "headers": [
+    {
+     "key": "Cache-Control",
+     "value": "public, max-age=31536000, immutable, no-transform"
+    }
+   ]
+  },
+  {
+   "source": "/(fonts|lib|js|css)/(.*)",
    "headers": [
     {
      "key": "Cache-Control",
